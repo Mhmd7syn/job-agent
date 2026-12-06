@@ -23,9 +23,6 @@ from core.database import (
     get_jobs_by_status, update_job_status, get_job_by_id, toggle_job_applied,
     delete_job_by_id, save_or_update_job
 )
-from core.config_tuner import analyze_job_and_tune_config, _get_alert_path, apply_config_updates
-from core.scorer import rescore_all_jobs
-from scrapers.link_scraper import scrape_job_from_url
 import core.config as app_config
 from core.whatsapp_bot import (
     sync_queued_whatsapp_jobs, get_candidate_phone, enqueue_incoming_message,
@@ -54,6 +51,7 @@ def _run_background_rescore():
     if not _rescore_lock.acquire(blocking=False):
         return
     try:
+        from core.scorer import rescore_all_jobs
         _is_rescoring = True
         rescore_all_jobs()
         _last_rescore_date = datetime.now().strftime("%Y-%m-%d")
@@ -110,6 +108,7 @@ def rescore_jobs():
     """Rescores all jobs in the database against latest criteria and date penalties."""
     global _last_rescore_date
     try:
+        from core.scorer import rescore_all_jobs
         res = rescore_all_jobs()
         _last_rescore_date = datetime.now().strftime("%Y-%m-%d")
         return res
@@ -134,6 +133,7 @@ def add_job_by_url_endpoint(req: AddJobByUrlRequest, background_tasks: Backgroun
         raise HTTPException(status_code=400, detail="Please provide a job URL or job post text.")
 
     try:
+        from scrapers.link_scraper import scrape_job_from_url
         job_dict = scrape_job_from_url(
             url=url,
             scraper_type=req.scraper_type,
@@ -171,6 +171,7 @@ def add_job_by_url_endpoint(req: AddJobByUrlRequest, background_tasks: Backgroun
         saved_job, is_new = save_or_update_job(job_dict, force_pending=force_pending)
 
         if status_choice in ("liked", "applied"):
+            from core.config_tuner import analyze_job_and_tune_config
             background_tasks.add_task(analyze_job_and_tune_config, saved_job, "liked")
 
         return {
@@ -224,6 +225,7 @@ async def update_config(request: Request, background_tasks: BackgroundTasks):
         app_config.reload_config()
 
         # Automatically rescore all jobs in the background with updated preferences
+        from core.scorer import rescore_all_jobs
         background_tasks.add_task(rescore_all_jobs)
 
         return {"status": "success", "last_reviewed_date": new_config["last_reviewed_date"]}
@@ -403,6 +405,7 @@ def update_job(job_id: str, action: str, background_tasks: BackgroundTasks):
     update_job_status(job_id, action)
     
     # Trigger background AI task to extract keywords and tune the config
+    from core.config_tuner import analyze_job_and_tune_config
     background_tasks.add_task(analyze_job_and_tune_config, job, action)
 
     return {"status": "success", "job_id": job_id, "action": action}
@@ -629,7 +632,8 @@ def resolve_pending_update(data: ProposalActionRequest, background_tasks: Backgr
 
         if target_proposal and data.action == "accept":
             apply_config_updates([target_proposal])
-            background_tasks.add_task(rescore_all_jobs)
+            from core.scorer import rescore_all_jobs
+        background_tasks.add_task(rescore_all_jobs)
 
         with open(alert_path, 'w', encoding='utf-8') as f:
             json.dump(remaining_proposals, f, indent=2, ensure_ascii=False)
@@ -656,7 +660,8 @@ def batch_resolve_pending_updates(data: BatchProposalActionRequest, background_t
 
         if data.action == "accept_all" and proposals:
             apply_config_updates(proposals)
-            background_tasks.add_task(rescore_all_jobs)
+            from core.scorer import rescore_all_jobs
+        background_tasks.add_task(rescore_all_jobs)
 
         # Clear all pending proposals
         with open(alert_path, 'w', encoding='utf-8') as f:
