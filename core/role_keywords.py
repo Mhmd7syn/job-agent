@@ -3,7 +3,7 @@ import re
 import json
 import time
 import logging
-from typing import Dict, List, Optional, Tuple, Set
+from typing import Any, Dict, List, Optional, Tuple, Set
 from pydantic import BaseModel, Field
 
 from core.text_normalizer import normalize_text, get_word_pattern
@@ -180,6 +180,41 @@ Resume Text:
     return []
 
 
+def extract_skills_from_text(text: str, extra_skills: Optional[List[str]] = None) -> List[str]:
+    """
+    Extracts normalized, canonical atomic technical skills from arbitrary text
+    (e.g. resume sections or job descriptions) using MASTER_SKILL_VOCABULARY
+    and any optional extra candidate skills.
+    """
+    if not text:
+        return []
+
+    norm_target = normalize_text(text)
+    vocab = list(MASTER_SKILL_VOCABULARY)
+    if extra_skills:
+        seen_raw = {s.strip().lower() for s in vocab}
+        for skill in extra_skills:
+            s_clean = (skill or "").strip()
+            if s_clean and s_clean.lower() not in seen_raw:
+                seen_raw.add(s_clean.lower())
+                vocab.append(s_clean)
+
+    matched = []
+    for skill in vocab:
+        canon = ontology.get_canonical_skill(skill) or skill.strip().lower()
+        pat = get_word_pattern(skill)
+        if pat.search(norm_target):
+            matched.append(canon)
+            continue
+        # Also match known ontology synonyms when evaluating candidate/extra skills
+        for _, syn_pat in ontology.get_synonym_pattern_pairs(canon):
+            if syn_pat.search(norm_target):
+                matched.append(canon)
+                break
+
+    return ontology.deduplicate_skills(matched)
+
+
 def extract_skills_from_resume_text(text: str) -> List[str]:
     """
     Extracts atomic technical skills from resume text.
@@ -200,18 +235,7 @@ def extract_skills_from_resume_text(text: str) -> List[str]:
     else:
         search_target = text
 
-    norm_target = normalize_text(search_target)
-
-    matched = []
-    for skill in MASTER_SKILL_VOCABULARY:
-        pat = get_word_pattern(skill)
-        if pat.search(norm_target):
-            # Canonicalize or keep clean atomic name
-            canon = ontology.get_canonical_skill(skill)
-            matched.append(canon if canon else skill)
-
-    # Deduplicate while preserving order
-    return ontology.deduplicate_skills(matched)
+    return extract_skills_from_text(search_target)
 
 
 def resolve_resume_path(role_title: str, config: Optional[dict] = None) -> Optional[str]:
@@ -360,3 +384,88 @@ def get_unified_resume_keywords(config: Optional[dict] = None) -> List[str]:
                 unified.append(kw)
 
     return unified
+
+
+def _resolve_abs_resume_path(raw_path: Optional[str]) -> Optional[str]:
+    """Resolves a non-empty resume path to an absolute path relative to BASE_DIR."""
+    if not raw_path or not str(raw_path).strip():
+        return None
+    clean_p = str(raw_path).strip()
+    if not os.path.isabs(clean_p):
+        clean_p = os.path.join(BASE_DIR, clean_p)
+    return os.path.abspath(clean_p)
+
+
+def get_resumes_by_role(
+    config: Optional[dict] = None,
+    profile: Optional[dict] = None,
+) -> Dict[str, str]:
+    """
+    Collects configured {role_title: abs_resume_path} from SmartScreening.resumes_by_role
+    and config['ROLES'].
+    """
+    resolved: Dict[str, str] = {}
+
+    if profile is None and config is None:
+        try:
+            from core.applicant_profile import load_profile
+            profile = load_profile()
+        except Exception as e:
+            logging.debug(f"Could not load applicant profile for resumes_by_role: {e}")
+            profile = {}
+
+    if profile:
+        prof_resumes = profile.get("smart_screening", {}).get("resumes_by_role", {}) or {}
+        for role_title, raw_path in prof_resumes.items():
+            abs_p = _resolve_abs_resume_path(raw_path)
+            if role_title and abs_p:
+                resolved[role_title.strip()] = abs_p
+
+    if config is None:
+        from core.scorer import load_latest_config
+        config = load_latest_config()
+
+    for role in (config or {}).get("ROLES", []):
+        title = (role.get("title") or "").strip()
+        abs_p = _resolve_abs_resume_path(role.get("resume_path"))
+        if title and abs_p:
+            resolved[title] = abs_p
+
+    return resolved
+
+
+def get_resume_keyword_vocabularies(
+    config: Optional[dict] = None,
+    profile: Optional[dict] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """
+    Builds keyword vocabularies for each configured resume path.
+    Returns {abs_resume_path: {"role_title": str, "resume_path": str, "keywords": List[str]}}.
+    """
+    if config is None:
+        from core.scorer import load_latest_config
+        config = load_latest_config()
+
+    resumes_by_role = get_resumes_by_role(config=config, profile=profile)
+    role_explicit_kws: Dict[str, List[str]] = {}
+    for role in (config or {}).get("ROLES", []):
+        title = (role.get("title") or "").strip()
+        if title and role.get("resume_keywords") is not None:
+            role_explicit_kws[title.lower()] = normalize_and_deduplicate_keywords(role["resume_keywords"])
+
+    vocabularies: Dict[str, Dict[str, Any]] = {}
+    for role_title, abs_path in resumes_by_role.items():
+        if abs_path in vocabularies:
+            continue
+        explicit = role_explicit_kws.get(role_title.lower())
+        if explicit is not None:
+            kws = explicit
+        else:
+            kws = extract_keywords_from_resume_path(abs_path, force_refresh=False)
+        vocabularies[abs_path] = {
+            "role_title": role_title,
+            "resume_path": abs_path,
+            "keywords": kws,
+        }
+
+    return vocabularies
