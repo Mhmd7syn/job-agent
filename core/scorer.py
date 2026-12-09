@@ -5,7 +5,7 @@ import json
 import re
 import time
 import unicodedata
-from typing import Optional, List, Tuple, Dict, Set
+from typing import Any, Optional, List, Tuple, Dict, Set
 from functools import lru_cache
 from datetime import date, datetime
 import core.database as db
@@ -19,7 +19,12 @@ from core.text_normalizer import (
     PROTECTED_ACRONYMS
 )
 from core.skill_ontology import ontology
-from core.role_keywords import get_resume_keywords_for_role, get_unified_resume_keywords
+from core.role_keywords import (
+    extract_skills_from_text,
+    get_resume_keywords_for_role,
+    get_resume_keyword_vocabularies,
+    get_unified_resume_keywords,
+)
 
 SENIORITY_EXCLUDE_KEYWORDS = {
     "senior", "lead", "manager", "principal", "head", "director", "sr",
@@ -675,3 +680,175 @@ def rescore_all_jobs():
         "removed": 0,
         "duration_seconds": duration
     }
+
+
+def extract_job_required_skills(
+    job: dict,
+    candidate_skills: Optional[List[str]] = None,
+) -> List[str]:
+    """
+    Extracts normalized, canonical technical skills required by a job from its
+    title and description, optionally augmented by candidate resume keywords.
+    """
+    title = (job.get("title") or "").strip()
+    description = (job.get("description") or "").strip()
+    combined = f"{title}\n{description}".strip()
+    return extract_skills_from_text(combined, extra_skills=candidate_skills)
+
+
+def score_resume_ats_overlap(
+    job: dict,
+    resume_keywords: List[str],
+    job_skills: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """
+    Computes ATS keyword overlap between a job description and a resume's keyword
+    vocabulary, returning overlap_pct, matched_keywords, and missing_keywords.
+    """
+    if job_skills is None:
+        job_skills = extract_job_required_skills(job, candidate_skills=resume_keywords)
+
+    canonical_resume: Set[str] = set()
+    for kw in resume_keywords or []:
+        canon = ontology.get_canonical_skill(kw) or (kw or "").strip().lower()
+        if canon:
+            canonical_resume.add(canon)
+
+    matched: List[str] = []
+    missing: List[str] = []
+    for req_skill in job_skills:
+        canon_req = ontology.get_canonical_skill(req_skill) or (req_skill or "").strip().lower()
+        if not canon_req:
+            continue
+        if canon_req in canonical_resume:
+            matched.append(canon_req)
+        else:
+            missing.append(canon_req)
+
+    total_job = len(matched) + len(missing)
+    overlap_pct = round((len(matched) / total_job) * 100.0, 1) if total_job > 0 else 0.0
+
+    return {
+        "overlap_pct": overlap_pct,
+        "matched_keywords": matched,
+        "missing_keywords": missing,
+        "matched_count": len(matched),
+        "total_job_keywords": total_job,
+    }
+
+
+def _normalize_resumes_override(
+    resumes_override: Dict[str, Any],
+) -> Dict[str, Dict[str, Any]]:
+    """Normalizes test/caller resume overrides into {resume_path: {role_title, resume_path, keywords}}."""
+    normalized: Dict[str, Dict[str, Any]] = {}
+    for key, val in resumes_override.items():
+        if isinstance(val, dict):
+            path = val.get("resume_path") or key
+            normalized[path] = {
+                "role_title": val.get("role_title") or key,
+                "resume_path": path,
+                "keywords": list(val.get("keywords") or []),
+            }
+        else:
+            normalized[key] = {
+                "role_title": key,
+                "resume_path": key,
+                "keywords": list(val or []),
+            }
+    return normalized
+
+
+def rank_resumes_for_job(
+    job: dict,
+    config: Optional[dict] = None,
+    profile: Optional[dict] = None,
+    resumes_override: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Compares extracted job requirements against all configured candidate resumes
+    and selects the highest-affinity resume.
+    """
+    if resumes_override is not None:
+        vocabularies = _normalize_resumes_override(resumes_override)
+    else:
+        vocabularies = get_resume_keyword_vocabularies(config=config, profile=profile)
+
+    if not vocabularies:
+        return {
+            "best_matching_resume_path": None,
+            "best_matching_role": None,
+            "best_overlap_pct": 0.0,
+            "matched_keywords": [],
+            "missing_keywords": [],
+            "resume_matches": [],
+        }
+
+    all_candidate_skills: List[str] = []
+    for entry in vocabularies.values():
+        all_candidate_skills.extend(entry.get("keywords") or [])
+
+    job_skills = extract_job_required_skills(job, candidate_skills=all_candidate_skills)
+    job_title = (job.get("title") or "").strip()
+
+    matches: List[Dict[str, Any]] = []
+    for resume_path, entry in vocabularies.items():
+        role_title = entry.get("role_title") or ""
+        overlap = score_resume_ats_overlap(
+            job,
+            entry.get("keywords") or [],
+            job_skills=job_skills,
+        )
+        title_hit = 1 if (role_title and job_title and matches_role_title(role_title, job_title)) else 0
+        matches.append({
+            "role_title": role_title,
+            "resume_path": resume_path,
+            "title_match": bool(title_hit),
+            **overlap,
+        })
+
+    matches.sort(
+        key=lambda m: (
+            -m["overlap_pct"],
+            -m["matched_count"],
+            -(1 if m["title_match"] else 0),
+            m["resume_path"],
+        )
+    )
+
+    best = matches[0]
+    return {
+        "best_matching_resume_path": best["resume_path"],
+        "best_matching_role": best["role_title"],
+        "best_overlap_pct": best["overlap_pct"],
+        "matched_keywords": best["matched_keywords"],
+        "missing_keywords": best["missing_keywords"],
+        "resume_matches": matches,
+    }
+
+
+def tag_best_matching_resume(
+    job_dict: dict,
+    config: Optional[dict] = None,
+    profile: Optional[dict] = None,
+    resumes_override: Optional[Dict[str, Any]] = None,
+) -> dict:
+    """
+    Tags best_matching_resume_path, resume_match_score, and resume_match_details
+    onto a scored job dictionary.
+    """
+    ranking = rank_resumes_for_job(
+        job_dict,
+        config=config,
+        profile=profile,
+        resumes_override=resumes_override,
+    )
+    job_dict["best_matching_resume_path"] = ranking["best_matching_resume_path"]
+    job_dict["resume_match_score"] = ranking["best_overlap_pct"]
+    job_dict["resume_match_details"] = {
+        "best_matching_role": ranking["best_matching_role"],
+        "matched_keywords": ranking["matched_keywords"],
+        "missing_keywords": ranking["missing_keywords"],
+        "resume_matches": ranking["resume_matches"],
+    }
+    return job_dict

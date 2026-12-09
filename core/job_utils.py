@@ -341,13 +341,15 @@ def normalize_job_dict(raw_job: dict, default_site: str = "") -> dict:
 
 def score_job_dict(job_dict: dict, config: dict = None) -> dict:
     """
-    Applies scoring to a normalized job dictionary, computing base_score and relevance_score.
+    Applies scoring to a normalized job dictionary, computing base_score,
+    relevance_score, and best_matching_resume_path.
     """
-    from core.scorer import calculate_score, load_latest_config
+    from core.scorer import calculate_score, load_latest_config, tag_best_matching_resume
     if config is None:
         config = load_latest_config()
     job_dict["base_score"] = calculate_score(job_dict, config=config, apply_date_penalty=False)
     job_dict["relevance_score"] = calculate_score(job_dict, config=config, apply_date_penalty=True)
+    tag_best_matching_resume(job_dict, config=config)
     return job_dict
 
 
