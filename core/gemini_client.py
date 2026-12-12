@@ -1,17 +1,26 @@
 import os
+import re
+import json
 import time
 import random
 import logging
+from dataclasses import dataclass
 from typing import Any, List, Optional, Tuple
+
+import requests
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-lite-latest")
-FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash")
+DEFAULT_BASE_URL = os.getenv("FREELLMAPI_BASE_URL", "http://127.0.0.1:31415/v1")
+DEFAULT_MODEL = os.getenv("FREELLMAPI_MODEL", os.getenv("GEMINI_MODEL", "auto"))
+FALLBACK_MODEL = os.getenv("FREELLMAPI_FALLBACK_MODEL", os.getenv("GEMINI_FALLBACK_MODEL", "auto"))
 
 _RETRYABLE_PATTERNS = [
     "429",
+    "500",
+    "502",
     "503",
+    "504",
     "quota",
     "resource_exhausted",
     "resourceexhausted",
@@ -26,6 +35,7 @@ _RETRYABLE_PATTERNS = [
     "getaddrinfo",
     "timeout",
     "timed out",
+    "connection",
     "connection reset",
     "deadline exceeded",
 ]
@@ -37,13 +47,201 @@ def is_retryable_gemini_error(error: Exception) -> bool:
     return any(pattern in err_str for pattern in _RETRYABLE_PATTERNS)
 
 
-def get_gemini_client(api_key: Optional[str] = None) -> Any:
+@dataclass
+class FreeLLMAPIResponse:
+    """Normalized response from the FreeLLMAPI gateway."""
+    text: str
+    model: str
+
+
+def _cfg_get(config: Any, key: str, default: Any = None) -> Any:
+    """Reads a config field from either a dict or an attribute-style object."""
+    if config is None:
+        return default
+    if isinstance(config, dict):
+        return config.get(key, default)
+    return getattr(config, key, default)
+
+
+def _parts_to_text(parts: Any) -> str:
+    """Flattens genai-style parts (objects or dicts) into plain text."""
+    if not parts:
+        return ""
+    texts = []
+    for p in parts:
+        if isinstance(p, str):
+            texts.append(p)
+        elif isinstance(p, dict):
+            t = p.get("text")
+            if isinstance(t, str):
+                texts.append(t)
+        else:
+            t = getattr(p, "text", None)
+            if isinstance(t, str):
+                texts.append(t)
+    return "\n".join(t for t in texts if t)
+
+
+def _system_instruction_to_text(system_instruction: Any) -> str:
+    if system_instruction is None:
+        return ""
+    if isinstance(system_instruction, str):
+        return system_instruction
+    if isinstance(system_instruction, dict):
+        return _parts_to_text(system_instruction.get("parts"))
+    return _parts_to_text(getattr(system_instruction, "parts", None))
+
+
+def _contents_to_messages(contents: Any) -> List[dict]:
+    """Converts genai-style contents (str, Content objects, or dicts) to OpenAI messages."""
+    if contents is None:
+        return []
+    if isinstance(contents, str):
+        return [{"role": "user", "content": contents}]
+    if isinstance(contents, dict):
+        contents = [contents]
+
+    messages = []
+    for item in contents:
+        if isinstance(item, str):
+            messages.append({"role": "user", "content": item})
+            continue
+        if isinstance(item, dict):
+            role = item.get("role")
+            parts = item.get("parts")
+        else:
+            role = getattr(item, "role", None)
+            parts = getattr(item, "parts", None)
+        text = _parts_to_text(parts)
+        if text:
+            if role == "model":
+                role = "assistant"
+            messages.append({"role": role or "user", "content": text})
+    return messages
+
+
+def _extract_json_schema(response_schema: Any) -> Optional[dict]:
+    """Best-effort extraction of a JSON schema from a genai response_schema."""
+    getter = getattr(response_schema, "model_json_schema", None)
+    if callable(getter):
+        try:
+            return getter()
+        except Exception:
+            pass
+    if isinstance(response_schema, dict):
+        return response_schema
+    try:
+        return json.loads(json.dumps(response_schema))
+    except Exception:
+        return None
+
+
+def _build_json_instruction(schema: Optional[dict]) -> str:
+    """Builds the JSON-only system instruction, optionally constrained by a schema."""
+    base = (
+        "You must respond with a single valid JSON object only. "
+        "Do not include markdown code fences, explanations, or any text outside the JSON."
+    )
+    if schema is not None:
+        try:
+            schema_str = json.dumps(schema, ensure_ascii=False)
+        except Exception:
+            schema_str = str(schema)
+        return f"{base} The JSON must conform to the following JSON schema:\n{schema_str}"
+    return base
+
+
+_JSON_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL)
+
+
+def _strip_json_fences(text: Any) -> Any:
+    """Removes markdown ```json fences if the entire payload is fenced."""
+    if not isinstance(text, str):
+        return text
+    match = _JSON_FENCE_RE.match(text)
+    if match:
+        return match.group(1).strip()
+    return text
+
+
+class _FreeLLMAPIModels:
+    """Mimics the `client.models` namespace of the google-genai SDK."""
+
+    def __init__(self, client: "FreeLLMAPIClient"):
+        self._client = client
+
+    def generate_content(self, model: str, contents: Any, config: Any = None) -> FreeLLMAPIResponse:
+        client = self._client
+
+        system_instruction = _cfg_get(config, "system_instruction")
+        temperature = _cfg_get(config, "temperature")
+        max_output_tokens = _cfg_get(config, "max_output_tokens")
+        response_mime_type = _cfg_get(config, "response_mime_type")
+        response_schema = _cfg_get(config, "response_schema")
+        wants_json = response_mime_type == "application/json"
+
+        messages = _contents_to_messages(contents)
+
+        system_text = _system_instruction_to_text(system_instruction)
+        if wants_json:
+            schema = _extract_json_schema(response_schema) if response_schema is not None else None
+            json_note = _build_json_instruction(schema)
+            system_text = f"{system_text}\n\n{json_note}" if system_text else json_note
+        if system_text:
+            messages.insert(0, {"role": "system", "content": system_text})
+
+        payload: dict = {"model": model, "messages": messages}
+        if temperature is not None:
+            payload["temperature"] = temperature
+        if max_output_tokens is not None:
+            payload["max_tokens"] = max_output_tokens
+        if wants_json:
+            payload["response_format"] = {"type": "json_object"}
+
+        headers = {
+            "Authorization": f"Bearer {client.api_key}",
+            "Content-Type": "application/json",
+        }
+        url = f"{client.base_url}/chat/completions"
+
+        resp = requests.post(url, headers=headers, json=payload, timeout=120)
+
+        # Some backends reject response_format; retry once without it.
+        if resp.status_code == 400 and "response_format" in (resp.text or "") and "response_format" in payload:
+            payload = {k: v for k, v in payload.items() if k != "response_format"}
+            resp = requests.post(url, headers=headers, json=payload, timeout=120)
+
+        if not (200 <= resp.status_code < 300):
+            raise RuntimeError(f"FreeLLMAPI HTTP {resp.status_code}: {resp.text[:500]}")
+
+        try:
+            resp_json = resp.json()
+            text = resp_json["choices"][0]["message"]["content"]
+        except Exception as e:
+            raise RuntimeError(f"FreeLLMAPI returned malformed response: {e}") from e
+
+        if wants_json:
+            text = _strip_json_fences(text)
+
+        return FreeLLMAPIResponse(text=text, model=resp_json.get("model") or model)
+
+
+class FreeLLMAPIClient:
+    """Minimal OpenAI-compatible client for the local FreeLLMAPI gateway."""
+
+    def __init__(self, api_key: str, base_url: Optional[str] = None):
+        self.api_key = api_key
+        self.base_url = (base_url or DEFAULT_BASE_URL).rstrip("/")
+        self.models = _FreeLLMAPIModels(self)
+
+
+def get_gemini_client(api_key: Optional[str] = None, base_url: Optional[str] = None) -> Any:
     """
-    Initializes and returns a Google GenAI Client with automatic decryption from config.
-    Returns None if no valid API key is available or initialization fails.
+    Initializes and returns a FreeLLMAPIClient with automatic decryption from config.
+    Returns None if no valid API key is available.
     """
-    raw_key = api_key or os.getenv("GEMINI_API_KEY")
-    if not raw_key or raw_key.strip() in ("", "Your_GEMINI_API_KEY_Here"):
+    raw_key = api_key or os.getenv("FREELLMAPI_KEY") or os.getenv("GEMINI_API_KEY")
+    if not raw_key or str(raw_key).strip() in ("", "Your_GEMINI_API_KEY_Here"):
         return None
 
     try:
@@ -52,14 +250,13 @@ def get_gemini_client(api_key: Optional[str] = None) -> Any:
     except Exception:
         decrypted_key = raw_key
 
-    if not decrypted_key or decrypted_key.strip() in ("", "Your_GEMINI_API_KEY_Here"):
+    if not decrypted_key or str(decrypted_key).strip() in ("", "Your_GEMINI_API_KEY_Here"):
         return None
 
     try:
-        from google import genai
-        return genai.Client(api_key=decrypted_key)
+        return FreeLLMAPIClient(api_key=decrypted_key, base_url=base_url)
     except Exception as e:
-        logger.warning(f"Failed to initialize google-genai Client: {e}")
+        logger.warning(f"Failed to initialize FreeLLMAPIClient: {e}")
         return None
 
 
@@ -71,11 +268,10 @@ def resolve_model_cascade(
     if models_to_try:
         cascade = list(models_to_try)
     else:
-        primary = preferred_model or DEFAULT_MODEL
-        cascade = [primary]
-        for candidate in (DEFAULT_MODEL, FALLBACK_MODEL):
-            if candidate not in cascade:
-                cascade.append(candidate)
+        primary = preferred_model
+        if primary in (None, "gemini-flash-lite-latest"):
+            primary = DEFAULT_MODEL
+        cascade = [primary, DEFAULT_MODEL, FALLBACK_MODEL]
 
     # De-duplicate while preserving order
     seen = set()
@@ -124,7 +320,7 @@ def generate_content_resilient(
     """
     active_client = client if client is not None else get_gemini_client()
     if active_client is None:
-        raise RuntimeError("Gemini client is not initialized or GEMINI_API_KEY is missing.")
+        raise RuntimeError("FreeLLMAPI client is not initialized or FREELLMAPI_KEY/GEMINI_API_KEY is missing.")
 
     cascade = resolve_model_cascade(
         preferred_model=preferred_model,
@@ -150,7 +346,7 @@ def generate_content_resilient(
                         jitter = random.uniform(0.1, 0.4)
                         wait_time = (base_delay * (2 ** attempt)) + jitter
                         logger.warning(
-                            f"Gemini API rate limit or transient issue on {model_name} "
+                            f"FreeLLMAPI rate limit or transient issue on {model_name} "
                             f"(attempt {attempt + 1}/{max_retries_per_model}): {e}. Retrying in {wait_time:.2f}s..."
                         )
                         time.sleep(wait_time)
@@ -169,5 +365,5 @@ def generate_content_resilient(
                     break
 
     raise RuntimeError(
-        f"All Gemini models exhausted ({cascade}). Last error: {last_error}"
+        f"All FreeLLMAPI models exhausted ({cascade}). Last error: {last_error}"
     ) from last_error

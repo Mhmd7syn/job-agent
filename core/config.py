@@ -28,12 +28,18 @@ def decrypt_value(encrypted_val):
 
 LINKEDIN_EMAIL = decrypt_value(os.getenv("LINKEDIN_EMAIL"))
 LINKEDIN_PASSWORD = decrypt_value(os.getenv("LINKEDIN_PASSWORD"))
-# If GEMINI_API_KEY is needed later in config, add it here. Otherwise, update it in os.environ for other modules.
+# Decrypt provider keys into os.environ for other modules.
 if os.getenv("GEMINI_API_KEY"):
     os.environ["GEMINI_API_KEY"] = decrypt_value(os.getenv("GEMINI_API_KEY"))
+if os.getenv("FREELLMAPI_KEY"):
+    os.environ["FREELLMAPI_KEY"] = decrypt_value(os.getenv("FREELLMAPI_KEY"))
 
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-lite-latest")
 GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash")
+
+FREELLMAPI_BASE_URL = os.getenv("FREELLMAPI_BASE_URL", "http://127.0.0.1:31415/v1")
+FREELLMAPI_MODEL = os.getenv("FREELLMAPI_MODEL", os.getenv("GEMINI_MODEL", "auto"))
+FREELLMAPI_FALLBACK_MODEL = os.getenv("FREELLMAPI_FALLBACK_MODEL", os.getenv("GEMINI_FALLBACK_MODEL", "auto"))
 
 WHATSAPP_PHONE_NUMBER = decrypt_value(os.getenv("WHATSAPP_PHONE_NUMBER"))
 WHATSAPP_API_TOKEN = decrypt_value(os.getenv("WHATSAPP_API_TOKEN"))
