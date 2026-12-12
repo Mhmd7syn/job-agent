@@ -37,6 +37,36 @@ def extract_urls_from_text(text: str) -> List[str]:
     return [clean_url(u) for u in found_urls if len(clean_url(u)) > 8]
 
 
+def _flush_txt_message(current_msg: Dict[str, Any], current_text_lines: List[str], messages: List[Dict[str, Any]]) -> None:
+    """Flush a collected message to the messages list."""
+    full_text = '\n'.join(current_text_lines)
+    urls = extract_urls_from_text(full_text)
+    current_msg['text'] = full_text
+    current_msg['urls'] = urls
+
+    for url in urls:
+        messages.append({
+            'url': url,
+            'text': full_text,
+            'status': current_msg['status'],
+            'is_scholarship': current_msg.get('is_scholarship', False),
+            'is_applied': current_msg.get('is_applied', False),
+            'is_liked': current_msg.get('is_liked', False),
+            'is_text_only': False
+        })
+
+    if not urls:
+        messages.append({
+            'url': '',
+            'text': full_text[:5000],
+            'status': current_msg['status'],
+            'is_scholarship': current_msg.get('is_scholarship', False),
+            'is_applied': current_msg.get('is_applied', False),
+            'is_liked': current_msg.get('is_liked', False),
+            'is_text_only': True
+        })
+
+
 def parse_whatsapp_chat_txt_format(content: str) -> List[Dict[str, Any]]:
     """
     Parse WhatsApp chat content in .txt format where tags like #liked are on separate lines.
@@ -55,32 +85,7 @@ def parse_whatsapp_chat_txt_format(content: str) -> List[Dict[str, Any]]:
         if match:
             # Save previous message if exists
             if current_msg:
-                full_text = '\n'.join(current_text_lines)
-                urls = extract_urls_from_text(full_text)
-                current_msg['urls'] = urls
-                current_msg['text'] = full_text
-
-                for url in urls:
-                    messages.append({
-                        'url': url,
-                        'text': full_text,
-                        'status': current_msg['status'],
-                        'is_scholarship': current_msg.get('is_scholarship', False),
-                        'is_applied': current_msg.get('is_applied', False),
-                        'is_liked': current_msg.get('is_liked', False),
-                        'is_text_only': False
-                    })
-
-                if not urls:
-                    messages.append({
-                        'url': '',
-                        'text': full_text[:5000],
-                        'status': current_msg['status'],
-                        'is_scholarship': current_msg.get('is_scholarship', False),
-                        'is_applied': current_msg.get('is_applied', False),
-                        'is_liked': current_msg.get('is_liked', False),
-                        'is_text_only': True
-                    })
+                _flush_txt_message(current_msg, current_text_lines, messages)
 
             # Start new message
             text = match.group(1).strip()
@@ -117,40 +122,15 @@ def parse_whatsapp_chat_txt_format(content: str) -> List[Dict[str, Any]]:
             elif 'Job Agent:' not in line:
                 if stripped:
                     current_text_lines.append(stripped)
-
-        # Reset current_msg if line doesn't start with You: and we're not in a message
-        elif 'You:' not in line and 'Job Agent:' in line:
-            current_msg = None
-            current_text_lines = []
+            # Job Agent message - flush current message
+            elif 'You:' not in line:
+                _flush_txt_message(current_msg, current_text_lines, messages)
+                current_msg = None
+                current_text_lines = []
 
     # Save final message
     if current_msg:
-        full_text = '\n'.join(current_text_lines)
-        current_msg['text'] = full_text
-        urls = extract_urls_from_text(full_text)
-        current_msg['urls'] = urls
-
-        for url in urls:
-            messages.append({
-                'url': url,
-                'text': full_text,
-                'status': current_msg['status'],
-                'is_scholarship': current_msg.get('is_scholarship', False),
-                'is_applied': current_msg.get('is_applied', False),
-                'is_liked': current_msg.get('is_liked', False),
-                'is_text_only': False
-            })
-
-        if not urls:
-            messages.append({
-                'url': '',
-                'text': full_text[:5000],
-                'status': current_msg['status'],
-                'is_scholarship': current_msg.get('is_scholarship', False),
-                'is_applied': current_msg.get('is_applied', False),
-                'is_liked': current_msg.get('is_liked', False),
-                'is_text_only': True
-            })
+        _flush_txt_message(current_msg, current_text_lines, messages)
 
     return messages
 
@@ -173,14 +153,14 @@ def parse_whatsapp_chat_md_format(content: str) -> List[Dict[str, Any]]:
 
             # Detect tags
             is_liked = '#liked' in text.lower()
-            is_applied = 'applied' in text.lower()
+            is_applied = bool(re.search(r'#\bapplied\b', text, re.IGNORECASE))
             is_scholarship = bool(re.search(r'#?\s*scholarships?|#?\s*fellowships?|\bscholarship\b', text, re.IGNORECASE))
 
             # Extract URLs
             urls = extract_urls_from_text(text)
 
             # Clean text
-            text_clean = re.sub(r'#liked|#applied|#scholarship|#scholarships?\b', '', text, flags=re.IGNORECASE).strip()
+            text_clean = re.sub(r'#liked|#applied|#scholarship|#scholarships?\b|#fellowship|#fellowships?\b', '', text, flags=re.IGNORECASE).strip()
 
             # Determine status
             if is_applied:
