@@ -928,6 +928,7 @@
                         <div>
                             <div style="display: flex; align-items: center; gap: 0.5rem;">
                                 <span id="email-copilot-cv-filename" style="font-size: 0.9rem; font-weight: 600; color: var(--text-main);">Resume.pdf</span>
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="openEmailCopilotSwitchResumeModal()" title="Switch to a different resume for this application"><i class="fa-solid fa-rotate-right"></i></button>
                                 <span style="font-size: 0.72rem; background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); padding: 0.1rem 0.45rem; border-radius: 999px;">
                                     <i class="fa-solid fa-paperclip"></i> Auto-attached via SMTP
                                 </span>
@@ -968,10 +969,20 @@
                     </button>
                 </div>
             </div>
-        </div>
-    </div>
+            <!-- Email Copilot Switch Resume Modal -->
+            <div id="email-copilot-switch-resume-modal" class="modal hidden" style="position: absolute; right: 0; top: 100%; margin-top: 0.5rem; min-width: 200px; max-width: 300px;">
+                <div style="background: rgba(0,0,0,0.3); border: 1px solid var(--card-border); border-radius: 0.5rem; padding: 1rem; max-height: 400px; overflow-y: auto;">
+                    <div style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.75rem; font-weight: 600;">Switch Resume</div>
+                    <div id="email-copilot-switch-resume-list" style="display: grid; grid-template-rows: auto auto; gap: 0.5rem; min-height: 50px;">
+                        <span style="color: var(--text-muted); font-size: 0.75rem;">Loading resumes...</span>
+                    </div>
+                    <div style="margin-top: 0.75rem; display: flex; justify-content: flex-end;">
+                        <button type="button" class="btn btn-sm" onclick="hideEmailCopilotSwitchResumeModal()" style="background: none; border: 1px solid var(--card-border); color: var(--text-main); padding: 0.35rem 0.6rem; border-radius: 0.3rem; font-size: 0.75rem; cursor: pointer;">Close</button>
+                    </div>
+                </div>
+            </div>
 
-    <!-- WhatsApp Application Co-Pilot Modal -->
+            <!-- WhatsApp Application Co-Pilot Modal -->
     <div id="whatsapp-copilot-modal" class="modal hidden">
         <div class="modal-content" style="max-width: 840px;">
             <div class="modal-header">
@@ -1219,6 +1230,20 @@
                         <div style="display: flex; gap: 0.4rem;">
                             <button type="button" class="btn btn-secondary btn-sm" onclick="copyAtsCvFile()" title="Copy PDF file to clipboard"><i class="fa-solid fa-copy"></i></button>
                             <button type="button" class="btn btn-secondary btn-sm" onclick="revealAtsCvFolder()" title="Reveal in Windows Explorer"><i class="fa-solid fa-folder-open"></i></button>
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="openSwitchResumeModal()" title="Switch to a different resume"><i class="fa-solid fa-rotate-right"></i></button>
+                        </div>
+                    </div>
+
+                    <!-- Switch Resume Modal -->
+                    <div id="switch-resume-modal" class="modal hidden" style="position: absolute; right: 0; top: 100%; margin-top: 0.5rem; min-width: 200px; max-width: 300px;">
+                        <div style="background: rgba(0,0,0,0.3); border: 1px solid var(--card-border); border-radius: 0.5rem; padding: 1rem; max-height: 400px; overflow-y: auto;">
+                            <div style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.75rem; font-weight: 600;">Switch Resume</div>
+                            <div id="switch-resume-list" style="display: grid; grid-template-rows: auto auto; gap: 0.5rem; min-height: 50px;">
+                                <span style="color: var(--text-muted); font-size: 0.75rem;;">No resumes found</span>
+                            </div>
+                            <div style="margin-top: 0.75rem; display: flex; justify-content: flex-end;">
+                                <button type="button" class="btn btn-sm" onclick="hideSwitchResumeModal()" style="background: none; border: 1px solid var(--card-border); color: var(--text-main); padding: 0.35rem 0.6rem; border-radius: 0.3rem; font-size: 0.75rem; cursor: pointer;">Close</button>
+                            </div>
                         </div>
                     </div>
 

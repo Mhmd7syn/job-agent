@@ -443,6 +443,7 @@ class AtsLaunchRequest(BaseModel):
 
 class AtsCoverLetterRequest(BaseModel):
     job_id: str
+    cv_path: Optional[str] = None
 
 class MarkAtsAppliedRequest(BaseModel):
     job_id: str
@@ -451,9 +452,55 @@ class MarkAtsAppliedRequest(BaseModel):
 
 @router.post("/api/ats/prepare")
 def ats_prepare_endpoint(req: AtsPrepareRequest):
+    from core.applicant_profile import load_profile, scan_resume_directory
+    import os
+
     data = prepare_ats_application(job_id=req.job_id)
     if data.get("status") == "error":
         raise HTTPException(status_code=404, detail=data.get("message", "Job not found"))
+
+    # Add alternate resumes for switch button
+    profile = load_profile()
+    resume_base_dir = profile.get("personal_info", {}).get("resume_base_dir", "")
+
+    # Build list of all resumes
+    all_resumes = []
+    scan_result = scan_resume_directory(resume_base_dir)
+    for role_name, role_data in scan_result.get("roles_found", {}).items():
+        primary_cv = role_data.get("primary_cv")
+        if primary_cv:
+            all_resumes.append({
+                "filename": primary_cv.get("filename", "resume.pdf"),
+                "path": primary_cv.get("path", ""),
+                "role": role_name,
+                "size_kb": primary_cv.get("size_kb", 0)
+            })
+        for pdf in role_data.get("all_pdfs", []):
+            if pdf.get("path") and not any(r["path"] == pdf.get("path") for r in all_resumes):
+                all_resumes.append({
+                    "filename": pdf.get("filename", "resume.pdf"),
+                    "path": pdf.get("path", ""),
+                    "role": role_name,
+                    "size_kb": pdf.get("size_kb", 0)
+                })
+
+    # Include default resume
+    default_resume = profile.get("personal_info", {}).get("default_resume_path", "")
+    if default_resume:
+        if os.path.isabs(default_resume):
+            default_path = default_resume
+        else:
+            default_path = os.path.join(os.path.dirname(__file__), "..", "..", default_resume)
+            default_path = os.path.abspath(default_path)
+        if os.path.exists(default_path) and not any(r["path"] == default_path for r in all_resumes):
+            all_resumes.append({
+                "filename": os.path.basename(default_path),
+                "path": default_path,
+                "role": "default",
+                "size_kb": round(os.path.getsize(default_path) / 1024, 1)
+            })
+
+    data["alternate_resumes"] = all_resumes
     return data
 
 @router.post("/api/ats/launch-session")
@@ -478,7 +525,7 @@ def ats_cover_letter_endpoint(req: AtsCoverLetterRequest):
     job = get_job_by_id(req.job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    cv_path = get_resume_for_role(job.get("title", ""))
+    cv_path = req.cv_path or get_resume_for_role(job.get("title", ""))
     cv_text = ""
     if cv_path and os.path.exists(cv_path):
         try:
@@ -495,7 +542,74 @@ def ats_cover_letter_endpoint(req: AtsCoverLetterRequest):
     if req.job_id and cl:
         from core.database import save_job_generated_content
         save_job_generated_content(job_id=req.job_id, generated_cover_letter=cl)
-    return {"status": "success", "job_id": req.job_id, "cover_letter": cl}
+    return {"status": "success", "job_id": req.job_id, "cover_letter": cl, "cv_path": cv_path}
+
+
+class GetAlternateResumesRequest(BaseModel):
+    job_id: str
+
+
+@router.post("/api/ats/get-alternate-resumes")
+def get_alternate_resumes_endpoint(req: GetAlternateResumesRequest):
+    """Returns list of all available resumes to switch to for the ATS application."""
+    from core.applicant_profile import load_profile, scan_resume_directory
+    import os
+
+    job = get_job_by_id(req.job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    profile = load_profile()
+    resume_base_dir = profile.get("personal_info", {}).get("resume_base_dir", "")
+
+    # Scan all available resumes
+    scan_result = scan_resume_directory(resume_base_dir)
+
+    # Build list of all resumes
+    all_resumes = []
+    for role_name, role_data in scan_result.get("roles_found", {}).items():
+        primary_cv = role_data.get("primary_cv")
+        if primary_cv:
+            all_resumes.append({
+                "filename": primary_cv.get("filename", "resume.pdf"),
+                "path": primary_cv.get("path", ""),
+                "role": role_name,
+                "size_kb": primary_cv.get("size_kb", 0)
+            })
+        # Add all PDFs in the folder (excluding ATS-specific ones)
+        for pdf in role_data.get("all_pdfs", []):
+            if pdf not in [r["path"] for r in all_resumes]:
+                all_resumes.append({
+                    "filename": pdf.get("filename", "resume.pdf"),
+                    "path": pdf.get("path", ""),
+                    "role": role_name,
+                    "size_kb": pdf.get("size_kb", 0)
+                })
+
+    # Include default resume if set
+    default_resume = profile.get("personal_info", {}).get("default_resume_path", "")
+    if default_resume:
+        if os.path.isabs(default_resume):
+            default_path = default_resume
+        else:
+            default_path = os.path.join(os.path.dirname(__file__), "..", "..", default_resume)
+            default_path = os.path.abspath(default_path)
+
+        if os.path.exists(default_path) and not any(r["path"] == default_path for r in all_resumes):
+            all_resumes.append({
+                "filename": os.path.basename(default_path),
+                "path": default_path,
+                "role": "default",
+                "size_kb": round(os.path.getsize(default_path) / 1024, 1)
+            })
+
+    return {
+        "status": "success",
+        "job_id": req.job_id,
+        "resume_base_dir": resume_base_dir,
+        "resumes": all_resumes
+    }
+
 
 class SaveCoverLetterRequest(BaseModel):
     job_id: str

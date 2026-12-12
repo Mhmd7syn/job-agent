@@ -609,6 +609,9 @@ def process_incoming_payload(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
                 for msg in messages:
                     sender = msg.get("from", "")
                     msg_id = msg.get("id", "")
+                    if msg_id and msg_id in get_state().get("processed_ids", []):
+                        logger.info(f"Skipping already-processed WhatsApp message {msg_id}.")
+                        continue
                     body = ""
                     if msg.get("type") == "text":
                         body = msg.get("text", {}).get("body", "")
@@ -633,6 +636,9 @@ def process_incoming_payload(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
         sender = payload.get("From") or payload.get("from")
         body = payload.get("Body") or payload.get("body") or payload.get("text")
         m_id = payload.get("MessageSid") or payload.get("id")
+        if m_id and str(m_id) in get_state().get("processed_ids", []):
+            logger.info(f"Skipping already-processed WhatsApp message {m_id}.")
+            return results
         if body:
             enqueue_incoming_message(sender=str(sender), text=str(body), message_id=str(m_id) if m_id else None)
             res = process_message({"from": str(sender), "text": str(body)}, send_reply=True)
@@ -676,7 +682,7 @@ def is_port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.25) -> b
 
 
 @contextlib.contextmanager
-def managed_local_server(port: int = 8000, timeout: float = 5.0):
+def managed_local_server(port: int = 8000, timeout: float = 25.0):
     """
     Context manager ensuring local HTTP server is listening on port 8000 to accept webhooks.
     - If port 8000 is already open (e.g. desktop app or uvicorn is running), reuses it.
@@ -706,8 +712,12 @@ def managed_local_server(port: int = 8000, timeout: float = 5.0):
                 started = True
                 break
             if proc.poll() is not None:
+                logger.warning(f"Temporary local listener exited prematurely with code {proc.returncode}.")
                 break
             time.sleep(0.1)
+
+        if not started:
+            logger.warning(f"Temporary local listener on port {port} failed to become ready within {timeout}s.")
 
         yield {"server_active": started, "reused_server": False, "process": proc}
     finally:
@@ -871,7 +881,10 @@ def sync_queued_whatsapp_jobs(
             timeout_val = 3.0
 
     with _tunnel_sync_lock:
-        with managed_local_server(port=local_port):
+        with managed_local_server(port=local_port) as server_info:
+            if not server_info.get("server_active"):
+                logger.warning(f"Skipping on-demand ngrok tunnel because local server on port {local_port} is not active.")
+                return _process_whatsapp_queue(candidate_phone=candidate_phone)
             with managed_ngrok_tunnel(local_port=local_port) as tunnel_info:
                 if tunnel_info.get("tunnel_active") and timeout_val > 0:
                     logger.info(f"Tunnel active. Ingesting pending WhatsApp webhook messages for {timeout_val}s...")

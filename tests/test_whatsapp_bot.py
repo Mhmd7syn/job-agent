@@ -481,6 +481,40 @@ class TestWhatsAppBot(unittest.TestCase):
             queued_ids = [m.get("id") for m in st.get("queued_messages", [])]
             self.assertNotIn("wamid_e2e_999", queued_ids)
 
+    def test_process_incoming_payload_skips_already_processed_id(self):
+        save_state({"last_message_id": 0, "queued_messages": [], "processed_ids": ["wamid_dup_1"]})
+        payload = {
+            "entry": [{
+                "changes": [{
+                    "value": {
+                        "messages": [{
+                            "from": "201097344958",
+                            "id": "wamid_dup_1",
+                            "type": "text",
+                            "text": {"body": "https://linkedin.com/jobs/view/999888"}
+                        }]
+                    }
+                }]
+            }]
+        }
+        with patch("core.whatsapp_bot.process_message") as mock_pm:
+            results = process_incoming_payload(payload)
+            self.assertEqual(results, [])
+            mock_pm.assert_not_called()
+
+    @patch("core.whatsapp_bot.managed_local_server")
+    @patch("core.whatsapp_bot.managed_ngrok_tunnel")
+    @patch("core.whatsapp_bot._process_whatsapp_queue")
+    def test_sync_queued_whatsapp_jobs_skips_tunnel_when_server_inactive(self, mock_process_q, mock_tunnel, mock_server):
+        mock_server.return_value.__enter__.return_value = {"server_active": False}
+        mock_process_q.return_value = {"status": "no_updates", "count": 0, "jobs": []}
+
+        res = sync_queued_whatsapp_jobs(candidate_phone="+201097344958", manage_tunnel=True, ingress_timeout=0)
+        self.assertEqual(res["status"], "no_updates")
+        mock_server.assert_called_once()
+        mock_tunnel.assert_not_called()
+        mock_process_q.assert_called_once_with(candidate_phone="+201097344958")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3921,6 +3921,80 @@ async function markCurrentEmailJobApplied() {
 }
 
 // ==========================================
+// Email Copilot Resume Switch Functions
+// ==========================================
+async function openEmailCopilotSwitchResumeModal() {
+    if (!currentEmailJobId) {
+        showToast('Please open the email copilot modal first.', 'warning', 'fa-circle-exclamation');
+        return;
+    }
+    const res = await fetch('/api/ats/get-alternate-resumes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job_id: currentEmailJobId })
+    });
+    if (!res.ok) {
+        showToast('Could not load alternate resumes.', 'danger', 'fa-circle-xmark');
+        return;
+    }
+    const data = await res.json();
+    const resumeList = document.getElementById('email-copilot-switch-resume-list');
+    if (!resumeList) return;
+    const resumes = data.alternate_resumes || [];
+    if (resumes.length === 0) {
+        resumeList.innerHTML = '<span style="color: var(--text-muted); font-size: 0.75rem;">No resumes found</span>';
+        document.getElementById('email-copilot-switch-resume-modal').classList.remove('hidden');
+        return;
+    }
+    // Update CV filename display to show currently selected resume
+    const currentResume = resumes.find(r => r.path === currentEmailCvPath || r.path.includes(currentEmailCvPath?.replace(/\\/g, '/')));
+    if (currentResume) {
+        const cvFilenameEl = document.getElementById('email-copilot-cv-filename');
+        const cvMetaEl = document.getElementById('email-copilot-cv-meta');
+        if (cvFilenameEl) cvFilenameEl.textContent = currentResume.filename;
+        if (cvMetaEl) cvMetaEl.textContent = `Current: ${currentResume.filename} (${currentResume.role})`;
+    }
+    let options = '';
+    resumes.forEach(r => {
+        const isCurrent = currentEmailCvPath && (r.path === currentEmailCvPath || r.path.includes(currentEmailCvPath.replace(/\\/g, '/')));
+        options += `<div data-path="${r.path}" data-filename="${r.filename}" style="padding: 0.5rem 0.75rem; border: 1px solid var(--card-border); border-radius: 0.3rem; cursor: pointer; transition: background 0.2s; ${isCurrent ? 'background: rgba(16, 185, 129, 0.15);' : ''}" onmouseover="this.style.background='rgba(99,102,241,0.1)'" onmouseout="this.style.background=''">${r.filename} <span style="font-size: 0.65rem; color: var(--text-muted);">(${r.role})</span></div>`;
+    });
+    resumeList.innerHTML = options;
+    // Add click handler to each resume option
+    resumeList.querySelectorAll('div').forEach(el => {
+        el.onclick = (e) => {
+            e.stopPropagation();
+            const cvPath = el.dataset.path;
+            const filename = el.dataset.filename;
+            if (cvPath && filename) {
+                handleEmailResumeSelect(cvPath, filename);
+            }
+        };
+    });
+    document.getElementById('email-copilot-switch-resume-modal').classList.remove('hidden');
+}
+
+function handleEmailResumeSelect(cv_path, filename) {
+    if (!currentEmailJobId) return;
+    currentEmailCvPath = cv_path;
+
+    // Update the filename display in the modal
+    const cvFilenameEl = document.getElementById('email-copilot-cv-filename');
+    const cvMetaEl = document.getElementById('email-copilot-cv-meta');
+    if (cvFilenameEl) cvFilenameEl.textContent = filename;
+    if (cvMetaEl) cvMetaEl.textContent = 'Switched to: ' + filename;
+
+    // Regenerate email with new resume
+    regenerateEmailDraft();
+    hideEmailCopilotSwitchResumeModal();
+    showToast(`Switched to ${filename}`, 'success', 'fa-sparkles');
+}
+
+function hideEmailCopilotSwitchResumeModal() {
+    document.getElementById('email-copilot-switch-resume-modal').classList.add('hidden');
+}
+
+// ==========================================
 // WhatsApp Application Co-Pilot Functions
 // ==========================================
 let currentWhatsAppJobId = null;
@@ -4849,6 +4923,57 @@ async function regenerateAtsCoverLetter() {
     } catch (e) {
         console.error('Cover letter regeneration failed:', e);
     }
+}
+
+async function openSwitchResumeModal() {
+    if (!currentAtsJobId) return;
+    const res = await fetch('/api/ats/get-alternate-resumes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job_id: currentAtsJobId })
+    });
+    if (!res.ok) {
+        showToast('Could not load alternate resumes.', 'danger', 'fa-circle-xmark');
+        return;
+    }
+    const data = await res.json();
+    const resumeList = document.getElementById('switch-resume-list');
+    if (!resumeList) return;
+    const resumes = data.alternate_resumes || [];
+    if (resumes.length === 0) {
+        resumeList.innerHTML = '<span style="color: var(--text-muted); font-size: 0.75rem;">No resumes found</span>';
+        document.getElementById('switch-resume-modal').classList.remove('hidden');
+        return;
+    }
+    let options = '';
+    resumes.forEach(r => {
+        options += `<div style="padding: 0.5rem 0.75rem; border: 1px solid var(--card-border); border-radius: 0.3rem; cursor: pointer; transition: background 0.2s;" onmouseover="this.style.background='rgba(99,102,241,0.1)'" onmouseout="this.style.background=''">${r.filename} <span style="font-size: 0.65rem; color: var(--text-muted);">(${r.role})</span></div>`;
+    });
+    resumeList.innerHTML = options;
+    // Add click handler to each resume option
+    resumeList.querySelectorAll('div').forEach(el => {
+        el.onclick = (e) => {
+            e.stopPropagation();
+            const filename = el.textContent.trim().split('(')[0].trim();
+            const cvPath = el.dataset.path;
+            handleResumeSelect(cvPath, filename);
+        };
+        // Store path in data attr
+        const matched = resumes.find(r => r.filename === el.textContent.split('(')[0].trim());
+        if (matched) el.dataset.path = matched.path;
+    });
+    document.getElementById('switch-resume-modal').classList.remove('hidden');
+}
+
+function handleResumeSelect(cv_path, filename) {
+    currentAtsCvPath = cv_path;
+    regenerateAtsCoverLetter();
+    hideSwitchResumeModal();
+    showToast(`Switched to ${filename}`, 'success', 'fa-sparkles');
+}
+
+function hideSwitchResumeModal() {
+    document.getElementById('switch-resume-modal').classList.add('hidden');
 }
 
 function saveEditedAtsCoverLetter() {

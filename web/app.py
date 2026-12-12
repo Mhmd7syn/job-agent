@@ -351,10 +351,10 @@ def whatsapp_webhook_verification(
     return Response(content="Verification failed", status_code=403)
 
 @app.post("/api/whatsapp/webhook")
-async def whatsapp_webhook_receiver(request: Request):
+async def whatsapp_webhook_receiver(request: Request, bg_tasks: BackgroundTasks):
     payload = await request.json()
-    res = process_incoming_payload(payload)
-    return {"status": "received", "result": res}
+    bg_tasks.add_task(process_incoming_payload, payload)
+    return {"status": "received"}
 
 @app.get("/api/status")
 def get_status():
