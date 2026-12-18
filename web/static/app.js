@@ -986,9 +986,6 @@ async function loadProfileSettingsUI() {
         const noticeEl = document.getElementById('screening-notice');
         if (noticeEl) noticeEl.value = screening.notice_period_days !== undefined ? screening.notice_period_days : 30;
 
-        const salEgpEl = document.getElementById('screening-salary-egp');
-        if (salEgpEl) salEgpEl.value = screening.expected_salary_egp || 35000;
-
         const salUsdEl = document.getElementById('screening-salary-usd');
         if (salUsdEl) salUsdEl.value = screening.expected_salary_usd || 1500;
 
@@ -1324,14 +1321,12 @@ async function saveProfileAndApplySettingsFromDOM() {
             roleCards.forEach(card => {
                 const title = card.querySelector('.role-title-input')?.value.trim();
                 const cv = card.querySelector('.role-resume-input')?.value.trim() || '';
-                const salEgpVal = card.querySelector('.role-salary-egp-input')?.value;
                 const salUsdVal = card.querySelector('.role-salary-usd-input')?.value;
-                const salEgp = (salEgpVal !== undefined && salEgpVal !== '') ? parseInt(salEgpVal) : 0;
                 const salUsd = (salUsdVal !== undefined && salUsdVal !== '') ? parseInt(salUsdVal) : 0;
                 if (title) {
                     resumesByRole[title] = cv;
-                    if (salEgp > 0 || salUsd > 0) {
-                        expectedSalaryByRole[title] = { egp: salEgp, usd: salUsd };
+                    if (salUsd > 0) {
+                        expectedSalaryByRole[title] = { usd: salUsd };
                     }
                 }
             });
@@ -1342,7 +1337,6 @@ async function saveProfileAndApplySettingsFromDOM() {
         // 2. Smart Screening
         screening.military_status = document.getElementById('screening-military')?.value.trim() || 'Exempted / Completed';
         screening.notice_period_days = parseInt(document.getElementById('screening-notice')?.value) || 30;
-        screening.expected_salary_egp = parseInt(document.getElementById('screening-salary-egp')?.value) || 35000;
         screening.expected_salary_usd = parseInt(document.getElementById('screening-salary-usd')?.value) || 1500;
         screening.driving_license = Boolean(document.getElementById('screening-driving')?.checked);
         screening.sponsorship_outside_home_only = Boolean(document.getElementById('screening-sponsorship-rule')?.checked);
@@ -1521,7 +1515,7 @@ async function saveSettings() {
             newRoles.push({
                 title: title || 'Unnamed Role',
                 years_experience: maxExp,
-                expected_salary: { egp: salEgp, usd: salUsd },
+                expected_salary: { usd: salUsd },
                 english_terms: enTerms,
                 resume_path: resumePath,
                 resume_keywords: resumeKeywords
@@ -1955,9 +1949,8 @@ function renderRolesUI() {
         const resumePath = role.resume_path || (currentProfileData?.smart_screening?.resumes_by_role?.[role.title]) || '';
         const extractedKeywords = (role.resume_keywords !== undefined && role.resume_keywords !== null) ? role.resume_keywords : (role.extracted_keywords || []);
         const roleSal = (currentProfileData?.smart_screening?.expected_salary_by_role?.[role.title]) || role.expected_salary || {};
-        const salEgp = (roleSal.egp !== undefined && roleSal.egp !== null && roleSal.egp !== 0) ? roleSal.egp : (role.expected_salary_egp || '');
         const salUsd = (roleSal.usd !== undefined && roleSal.usd !== null && roleSal.usd !== 0) ? roleSal.usd : (role.expected_salary_usd || '');
-        addRoleCard(container, roleIndexCounter++, role.title, role.english_terms || role.terms || [], userExp, resumePath, extractedKeywords, salEgp, salUsd);
+        addRoleCard(container, roleIndexCounter++, role.title, role.english_terms || role.terms || [], userExp, resumePath, extractedKeywords, salUsd);
     });
     renderRoleResumesOverview();
 }
@@ -1968,7 +1961,7 @@ function addRoleUI() {
     renderRoleResumesOverview();
 }
 
-function addRoleCard(container, index, title, enTerms, maxExp, resumePath = '', extractedKeywords = [], salEgp = '', salUsd = '') {
+function addRoleCard(container, index, title, enTerms, maxExp, resumePath = '', extractedKeywords = [], salUsd = '') {
     const card = document.createElement('div');
     card.className = 'role-card';
     card.style = 'background: rgba(0, 0, 0, 0.2); padding: 1rem; border-radius: 0.5rem; border: 1px solid var(--card-border); position: relative;';
@@ -1994,7 +1987,7 @@ function addRoleCard(container, index, title, enTerms, maxExp, resumePath = '', 
     titleInput.oninput = () => renderRoleResumesOverview();
     
     const expSalRow = document.createElement('div');
-    expSalRow.style = 'display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem; margin-bottom: 0.8rem;';
+    expSalRow.style = 'display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 0.8rem;';
 
     const maxExpCol = document.createElement('div');
     const maxExpLabel = document.createElement('label');
@@ -2007,20 +2000,6 @@ function addRoleCard(container, index, title, enTerms, maxExp, resumePath = '', 
     maxExpInput.style = 'width: 100%; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--card-border); color: white; padding: 0.5rem; border-radius: 0.25rem;';
     maxExpCol.appendChild(maxExpLabel);
     maxExpCol.appendChild(maxExpInput);
-
-    const salEgpCol = document.createElement('div');
-    const salEgpLabel = document.createElement('label');
-    salEgpLabel.innerText = "Min Expected Salary (EGP)";
-    const salEgpInput = document.createElement('input');
-    salEgpInput.type = 'number';
-    salEgpInput.min = '0';
-    salEgpInput.step = '500';
-    salEgpInput.placeholder = 'e.g. 35000';
-    salEgpInput.className = 'role-salary-egp-input';
-    salEgpInput.value = (salEgp !== undefined && salEgp !== null && salEgp !== '') ? salEgp : '';
-    salEgpInput.style = 'width: 100%; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--card-border); color: white; padding: 0.5rem; border-radius: 0.25rem;';
-    salEgpCol.appendChild(salEgpLabel);
-    salEgpCol.appendChild(salEgpInput);
 
     const salUsdCol = document.createElement('div');
     const salUsdLabel = document.createElement('label');
@@ -2037,7 +2016,6 @@ function addRoleCard(container, index, title, enTerms, maxExp, resumePath = '', 
     salUsdCol.appendChild(salUsdInput);
 
     expSalRow.appendChild(maxExpCol);
-    expSalRow.appendChild(salEgpCol);
     expSalRow.appendChild(salUsdCol);
 
     // Tailored Resume Field for this role
@@ -4391,7 +4369,7 @@ async function openEasyApplyCopilotModal(jobId) {
             if (noticeEl) noticeEl.textContent = `${screening.notice_period_days || 30} Days`;
 
             const salaryEl = document.getElementById('easy-apply-preview-salary');
-            if (salaryEl) salaryEl.textContent = `${(screening.expected_salary_egp || 35000).toLocaleString()} EGP / $${screening.expected_salary_usd || 1500}`;
+            if (salaryEl) salaryEl.textContent = `$${screening.expected_salary_usd || 1500}`;
 
             // Populate Saved Question Answers
             if (easyApplyQaBox && easyApplyQaList) {
@@ -4682,7 +4660,7 @@ async function openAtsCopilotModal(jobId) {
         const phoneEl = document.getElementById('ats-qc-phone');
         if (phoneEl && qc.phone) phoneEl.textContent = qc.phone;
         const salEl = document.getElementById('ats-qc-salary');
-        if (salEl && qc.expected_salary_egp) salEl.textContent = `${qc.expected_salary_egp} / ${qc.expected_salary_usd}`;
+        if (salEl && qc.expected_salary_usd) salEl.textContent = `$${qc.expected_salary_usd}`;
         const noticeEl = document.getElementById('ats-qc-notice');
         if (noticeEl && qc.notice_period) noticeEl.textContent = qc.notice_period;
         const sponsEl = document.getElementById('ats-qc-sponsorship');
@@ -4746,7 +4724,7 @@ function copyAtsField(fieldKey, btnEl) {
     else if (fieldKey === 'linkedin') val = qc.linkedin_url || '';
     else if (fieldKey === 'github') val = qc.github_url || '';
     else if (fieldKey === 'location') val = [qc.city, qc.country].filter(Boolean).join(', ');
-    else if (fieldKey === 'salary') val = qc.expected_salary_egp || qc.expected_salary_usd || '';
+    else if (fieldKey === 'salary') val = qc.expected_salary_usd || '';
     else if (fieldKey === 'notice') val = qc.notice_period || '';
     else if (fieldKey === 'sponsorship') val = qc.sponsorship_statement || '';
 

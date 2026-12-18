@@ -129,7 +129,6 @@ def prepare_easy_apply(job_id: str) -> Dict[str, Any]:
             "willing_to_relocate": contextual.get("willing_to_relocate", True),
             "driving_license": screening.get("driving_license", False),
             "notice_period_days": screening.get("notice_period_days", 30),
-            "expected_salary_egp": resolve_expected_salary_for_role(job_title, "egp", profile=profile),
             "expected_salary_usd": resolve_expected_salary_for_role(job_title, "usd", profile=profile)
         },
         "question_answers": payload.get("question_answers") or {}

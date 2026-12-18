@@ -184,16 +184,11 @@ class ScreeningResolver:
         if any(k in clean_lbl for k in ["military", "army service"]):
             return self.smart_screening.get("military_status", "Exempted / Completed")
 
-        # 8. Salary Expectations
+        # 8. Salary Expectations (USD-only)
         if any(k in clean_lbl for k in ["salary", "compensation", "expected rate", "pay expectation"]):
-            is_home = self.contextual.get("is_home_country", True)
-            if "usd" in clean_lbl or "$" in clean_lbl or not is_home:
-                curr = "usd"
-            else:
-                curr = "egp"
             val = resolve_expected_salary_for_role(
                 role_title=self.job_title,
-                currency=curr,
+                currency="usd",
                 profile=self.profile
             )
             return val if field_type == "number" else str(val)

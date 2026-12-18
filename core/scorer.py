@@ -204,10 +204,10 @@ def extract_experience_years(text: str) -> Optional[int]:
     return min(extracted) if extracted else None
 
 _RE_SALARY_RANGE = re.compile(
-    r'(?i)([\$€£]|egp|usd)?\s*(\d+k|\d{1,3}(?:,\d{3})*(?:\.\d+)?)\s*(?:-|to|–|\/)?\s*([\$€£]|egp|usd)?\s*(\d+k|\d{1,3}(?:,\d{3})*(?:\.[0-9]+)?)?\s*(egp|usd|le|pounds?|\$)?'
+    r'(?i)([\$€£]|usd)?\s*(\d+k|\d{1,3}(?:,\d{3})*(?:\.\d+)?)\s*(?:-|to|–|\/)?\s*([\$€£]|usd)?\s*(\d+k|\d{1,3}(?:,\d{3})*(?:\.[0-9]+)?)?\s*(usd|\$)?'
 )
 _RE_SALARY_EXPLICIT = re.compile(
-    r'(?i)\b(?:salary|compensation|pay|rate|package)[:\s]+([\$€£]|egp|usd)?\s*(\d+k|\d{1,3}(?:,\d{3})*(?:\.\d+)?)\s*(?:-|to|–|\/)?\s*([\$€£]|egp|usd)?\s*(\d+k|\d{1,3}(?:,[0-9]{3})*(?:\.[0-9]+)?)?\s*(egp|usd|le|pounds?|\$)?'
+    r'(?i)\b(?:salary|compensation|pay|rate|package)[:\s]+([\$€£]|usd)?\s*(\d+k|\d{1,3}(?:,\d{3})*(?:\.\d+)?)\s*(?:-|to|–|\/)?\s*([\$€£]|usd)?\s*(\d+k|\d{1,3}(?:,[0-9]{3})*(?:\.[0-9]+)?)?\s*(usd|\$)?'
 )
 
 def _parse_salary_val(v: Any) -> Optional[float]:
@@ -229,14 +229,16 @@ def _parse_salary_val(v: Any) -> Optional[float]:
 def extract_salary_bounds(row_or_text: Any) -> Optional[Tuple[float, float, str]]:
     """
     Extracts numerical minimum and maximum salary bounds and currency from a job row or text.
-    Returns (min_salary, max_salary, currency) e.g. (30000.0, 45000.0, 'egp') or None.
+    Returns (min_salary, max_salary, currency) e.g. (30000.0, 45000.0, 'usd') or None.
+    USD-only: only returns bounds when currency is USD ('$' or 'usd' in text).
     """
     if isinstance(row_or_text, dict):
         min_s = _parse_salary_val(row_or_text.get('min_salary'))
         max_s = _parse_salary_val(row_or_text.get('max_salary'))
         curr = str(row_or_text.get('currency') or row_or_text.get('salary_currency') or '').lower()
         if not curr:
-            curr = 'usd' if '$' in str(row_or_text.get('salary', '')) or 'usd' in str(row_or_text.get('salary', '')).lower() else 'egp'
+            # Default to usd only; only mark usd if currency markers present
+            curr = 'usd' if ('$' in str(row_or_text.get('salary', '')) or 'usd' in str(row_or_text.get('salary', '')).lower()) else ''
         if min_s is not None or max_s is not None:
             min_val = min_s if min_s is not None else (max_s or 0.0)
             max_val = max_s if max_s is not None else min_val
@@ -244,7 +246,7 @@ def extract_salary_bounds(row_or_text: Any) -> Optional[Tuple[float, float, str]
         raw_sal = row_or_text.get('salary')
         if raw_sal:
             if isinstance(raw_sal, (int, float)):
-                return (float(raw_sal), float(raw_sal), curr)
+                return (float(raw_sal), float(raw_sal), 'usd')
             m = _RE_SALARY_RANGE.search(str(raw_sal))
             if m:
                 c1, v1_str, c2, v2_str, c3 = m.groups()
@@ -256,8 +258,9 @@ def extract_salary_bounds(row_or_text: Any) -> Optional[Tuple[float, float, str]
                     if max_v < min_v:
                         min_v, max_v = max_v, min_v
                     curr_str = f"{c1 or ''} {c2 or ''} {c3 or ''}".lower()
-                    curr = 'usd' if ('$' in curr_str or 'usd' in curr_str) else 'egp'
-                    return (min_v, max_v, curr)
+                    curr = 'usd' if ('$' in curr_str or 'usd' in curr_str) else ''
+                    if curr:
+                        return (min_v, max_v, curr)
         text_to_search = str(row_or_text.get('description', ''))[:1000]
     else:
         text_to_search = str(row_or_text or '')
@@ -276,8 +279,9 @@ def extract_salary_bounds(row_or_text: Any) -> Optional[Tuple[float, float, str]
             if max_v < min_v:
                 min_v, max_v = max_v, min_v
             curr_str = f"{c1 or ''} {c2 or ''} {c3 or ''}".lower()
-            curr = 'usd' if ('$' in curr_str or 'usd' in curr_str) else 'egp'
-            return (min_v, max_v, curr)
+            curr = 'usd' if ('$' in curr_str or 'usd' in curr_str) else ''
+            if curr:
+                return (min_v, max_v, curr)
 
     return None
 

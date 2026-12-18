@@ -331,20 +331,20 @@ def resolve_contextual_screening(job_location: str, job_country: str = "") -> Di
 
 def resolve_expected_salary_for_role(
     role_title: Optional[str],
-    currency: str = "egp",
+    currency: str = "usd",
     profile: Optional[Dict[str, Any]] = None,
     config: Optional[dict] = None
 ) -> int:
     """
-    Resolves the expected salary for a given role title and currency ('egp' or 'usd').
-    Prioritizes role-specific salary configured in expected_salary_by_role (or role definition),
-    falling back to global smart_screening expected_salary_egp / expected_salary_usd.
+    Resolves the expected salary for a given role title in USD.
+    Prioritizes role-specific USD salary configured in expected_salary_by_role (or role definition),
+    falling back to global smart_screening expected_salary_usd.
     """
     if profile is None:
         profile = load_profile()
     screening = profile.get("smart_screening", {})
-    curr = (currency or "egp").strip().lower()
-    global_fallback = screening.get(f"expected_salary_{curr}", 0) or (35000 if curr == "egp" else 1500)
+    curr = "usd"  # USD-only salary tracking
+    global_fallback = screening.get("expected_salary_usd", 0) or 1500
     
     if not role_title:
         return global_fallback

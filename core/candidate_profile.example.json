@@ -31,11 +31,9 @@
     },
     "expected_salary_by_role": {
       "Computer Vision & AI": {
-        "egp": 45000,
         "usd": 2000
       },
       "Data Analytics & BI": {
-        "egp": 30000,
         "usd": 1200
       }
     }
