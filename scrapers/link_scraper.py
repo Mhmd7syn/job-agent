@@ -313,11 +313,37 @@ def _scrape_linkedin_job(url: str) -> dict:
     return guest_res or {}
 
 
+def _extract_linkedin_post_date(url: str) -> str:
+    """Extracts date from LinkedIn post ID if present in URL."""
+    try:
+        m = re.search(r'(?:share|activity|ugcPost)[:\-](\d{18,20})', url)
+        if m:
+            ts = (int(m.group(1)) >> 22) / 1000.0
+            return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).strftime('%Y-%m-%d')
+    except Exception:
+        pass
+    return ""
+
+
 def _scrape_linkedin_post(url: str, raw_text: str = "") -> dict:
     """Scrapes a LinkedIn post or hiring feed update using Playwright and AI extraction."""
     post_text = (raw_text or "").strip()
 
-    if not post_text:
+    # Try fast HTTP request with curl_cffi first for og:description
+    if not post_text or len(post_text) < 100:
+        try:
+            from curl_cffi import requests as c_requests
+            r = c_requests.get(url, impersonate="chrome120", timeout=8)
+            if r.status_code == 200:
+                soup = BeautifulSoup(r.text, "html.parser")
+                meta = soup.find("meta", property="og:description") or soup.find("meta", attrs={"name": "description"})
+                if meta and meta.get("content") and len(meta["content"]) > 40:
+                    post_text = meta["content"]
+        except Exception:
+            pass
+
+    # Fall back to Playwright if still no post_text or too short
+    if not post_text or len(post_text) < 100:
         try:
             from scrapers.playwright_scraper import LinkedInSession
             with LinkedInSession() as page:
@@ -337,19 +363,6 @@ def _scrape_linkedin_post(url: str, raw_text: str = "") -> dict:
         except Exception as e:
             logger.warning(f"Playwright error loading LinkedIn post: {e}")
 
-    if not post_text or len(post_text) < 30:
-        # Try fast HTTP request with curl_cffi in case og:description is present
-        try:
-            from curl_cffi import requests as c_requests
-            r = c_requests.get(url, impersonate="chrome120", timeout=8)
-            if r.status_code == 200:
-                soup = BeautifulSoup(r.text, "html.parser")
-                meta = soup.find("meta", property="og:description") or soup.find("meta", attrs={"name": "description"})
-                if meta and meta.get("content") and len(meta["content"]) > 40:
-                    post_text = meta["content"]
-        except Exception:
-            pass
-
     if not post_text:
         raise ValueError("Could not extract post content from LinkedIn. Please ensure the link is accessible or paste the post text.")
 
@@ -368,9 +381,9 @@ def _scrape_linkedin_post(url: str, raw_text: str = "") -> dict:
             title = j.get("title", "Unknown")
             company = j.get("company", "Unknown")
             loc_val = j.get("location", "Not specified")
-            desc = j.get("description") or post_text
+            desc = post_text
             job_type = j.get("job_type", "Not specified")
-            date_posted = j.get("date_posted") or datetime.date.today().isoformat()
+            date_posted = j.get("date_posted") or _extract_linkedin_post_date(url) or datetime.date.today().isoformat()
 
             return {
                 "title": title,
@@ -392,8 +405,8 @@ def _scrape_linkedin_post(url: str, raw_text: str = "") -> dict:
             "company": ai_page.get("company", "Unknown"),
             "location": ai_page.get("location", "Not specified"),
             "job_type": _fix_job_type(ai_page.get("job_type", "Not specified")),
-            "description": ai_page.get("description") or post_text,
-            "date_posted": _parse_relative_date(ai_page.get("date_posted")),
+            "description": post_text,
+            "date_posted": _parse_relative_date(ai_page.get("date_posted") or _extract_linkedin_post_date(url)),
             "site": "linkedin_posts",
             "job_url": url,
             "apply_url": apply_url or None
@@ -405,7 +418,7 @@ def _scrape_linkedin_post(url: str, raw_text: str = "") -> dict:
         "location": "Not specified",
         "job_type": "Not specified",
         "description": post_text[:2000],
-        "date_posted": datetime.date.today().isoformat(),
+        "date_posted": _extract_linkedin_post_date(url) or datetime.date.today().isoformat(),
         "site": "linkedin_posts",
         "job_url": url,
         "apply_url": apply_url or None
@@ -456,7 +469,7 @@ def _scrape_wuzzuf(url: str) -> dict:
             title = title or ai_res.get("title", "Unknown")
             company = company or ai_res.get("company", "Unknown")
             loc_val = loc_val or ai_res.get("location", "Egypt")
-            desc = ai_res.get("description", clean_text)
+            desc = clean_text
             return {
                 "title": title,
                 "company": company,
@@ -555,7 +568,7 @@ def _scrape_tanqeeb(url: str) -> dict:
                 "company": company or ai_res.get("company", "Unknown"),
                 "location": ai_res.get("location", "Egypt"),
                 "job_type": _fix_job_type(ai_res.get("job_type", "Full-time")),
-                "description": ai_res.get("description", desc or page_text),
+                "description": desc or page_text,
                 "date_posted": _parse_relative_date(ai_res.get("date_posted")),
                 "site": final_site,
                 "job_url": final_url,
@@ -623,7 +636,7 @@ def _scrape_bayt(url: str) -> dict:
             "company": ai_res.get("company", "Unknown"),
             "location": ai_res.get("location", "Middle East"),
             "job_type": _fix_job_type(ai_res.get("job_type", "Full-time")),
-            "description": ai_res.get("description", clean_text),
+            "description": clean_text,
             "date_posted": _parse_relative_date(ai_res.get("date_posted")),
             "site": "bayt",
             "job_url": url,
@@ -658,7 +671,7 @@ def _scrape_generic(url: str, raw_text: str = "") -> dict:
                 "company": ai_data.get("company", "Unknown"),
                 "location": ai_data.get("location", "Not specified"),
                 "job_type": _fix_job_type(ai_data.get("job_type", "Not specified")),
-                "description": ai_data.get("description") or raw_text,
+                "description": raw_text,
                 "date_posted": _parse_relative_date(ai_data.get("date_posted")),
                 "site": "web",
                 "job_url": url
@@ -752,7 +765,7 @@ def _scrape_generic(url: str, raw_text: str = "") -> dict:
             "company": ai_data.get("company", "Unknown"),
             "location": ai_data.get("location", "Not specified"),
             "job_type": _fix_job_type(ai_data.get("job_type", "Not specified")),
-            "description": ai_data.get("description") or clean_text[:4000],
+            "description": clean_text[:4000],
             "date_posted": _parse_relative_date(ai_data.get("date_posted")),
             "site": domain or "web",
             "job_url": url,
@@ -784,6 +797,16 @@ def scrape_job_from_url(url: str, scraper_type: str = "auto", raw_text: str = ""
                 return cached
 
     has_scholarship_tag = is_scholarship or bool(re.search(r'(?:#scholarship|\bscholarships?\b|\bfellowships?\b|\bمنحة\b|\bمنح\b)', f"{url} {raw_text}", re.IGNORECASE))
+
+    # Resolve lnkd.in short links before determining scraper type
+    if url and 'lnkd.in/' in url:
+        try:
+            from curl_cffi import requests as c_requests
+            r = c_requests.get(url, impersonate='chrome120', timeout=10)
+            if r.url and 'linkedin.com' in r.url.lower():
+                url = r.url.split('?')[0]
+        except Exception:
+            pass
 
     # Determine scraper type
     if not scraper_type or scraper_type == "auto":

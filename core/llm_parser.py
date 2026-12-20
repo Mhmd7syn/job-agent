@@ -28,7 +28,7 @@ class PostExtractionSchema(BaseModel):
     company: str = Field(default="Not specified")
     location: str = Field(default="Not specified")
     job_type: str = Field(default="Not specified", description="The job type (e.g., Full-time, Part-time, Internship).")
-    description: str = Field(default="")
+    description: str = Field(default="", description="VERBATIM full post text including ALL 'How to Apply' details, emails, phone numbers, URLs, and subject hints. NEVER summarize, paraphrase, or omit any application details.")
     job_url: str = Field(default="", description="The Post URL provided at the top of the post. Do NOT use application links found inside the post.")
     date_posted: str = Field(default="", description="The date the job was posted in YYYY-MM-DD format. Calculate using today's date if relative (e.g., '3 weeks ago' or 'منذ 3 أسابيع' -> subtract 21 days from today; '2 days ago' or 'منذ يومين' -> subtract 2 days; 'yesterday' or 'أمس' -> subtract 1 day).")
 
@@ -41,7 +41,6 @@ class JobPageExtractionSchema(BaseModel):
     company: str = Field(default="Unknown")
     location: str = Field(default="Unknown")
     job_type: str = Field(default="Not specified", description="The job type (e.g., Full-time, Part-time, Internship).")
-    description: str = Field(default="")
     date_posted: str = Field(default="", description="The date the job was posted in YYYY-MM-DD format. Calculate using today's date if relative (e.g., '3 weeks ago' or 'منذ 3 أسابيع' -> subtract 21 days from today; '2 days ago' or 'منذ يومين' -> subtract 2 days; 'yesterday' or 'أمس' -> subtract 1 day).")
 
 
@@ -77,12 +76,13 @@ def extract_json_ld(html_content: str) -> dict | None:
 def extract_feed_posts_with_ai(feed_text):
     prompt = f"""
     You are an expert HR assistant. Read the following text from a LinkedIn search feed or job card and extract all the job listings you can find in it.
-    For each job, extract the title, company, location, the post description text, and the job_url (Post URL).
+    For each job, extract the title, company, location, the description, and the job_url (Post URL).
+    CRITICAL ON DESCRIPTION: You MUST copy the post description text VERBATIM from the feed text. Do NOT summarize or paraphrase it. You MUST preserve all 'How to Apply' details, emails, phone numbers, URLs, and subject hints.
     CRITICAL ON JOB URL: For job_url, you MUST extract the 'Post URL' or Job Link provided at the beginning of each block. Do NOT extract links from within the post text (like application links).
     CRITICAL ON COMPANY NAME: If the company field in the posting header is listed as 'Confidential', 'Unknown', or is missing, inspect the job description text for mentions of the hiring company (e.g., 'Advansys is looking for...', 'About [Company]', or 'We at [Company] are seeking...'). If a specific company name is revealed in the description text, extract that real company name instead of 'Confidential'.
     Ignore generic posts, articles, and people looking for jobs.
     Today's date is {datetime.date.today().isoformat()}. Use it to calculate YYYY-MM-DD from English or Arabic relative times (e.g. '1w', '2d', '1 week ago', 'منذ 3 أسابيع', 'قبل يومين', 'أمس').
-    
+
     Feed Text:
     {feed_text}
     """
@@ -106,11 +106,12 @@ def extract_feed_posts_with_ai(feed_text):
 
 def extract_job_page_with_ai(page_text):
     prompt = f"""
-    You are an expert HR assistant. Read the following raw text extracted from a job board webpage and extract the structured job details.
+    You are an expert HR assistant. Read the following raw text extracted from a job board webpage and extract the structured job details: title, company, location, job_type, and date_posted.
+    CRITICAL: This tool only extracts the structured fields listed above. Do NOT generate, rewrite, or return a job description.
     CRITICAL ON COMPANY NAME: If the company field is listed as 'Confidential', 'Unknown', or is missing, inspect the body text for mentions of the hiring company (e.g., 'Advansys is looking for...', 'About [Company]', or 'We at [Company] are seeking...'). If a specific company name is revealed in the description, extract that real company name instead of 'Confidential'.
     Ignore navigation menus, footers, and generic UI text. Focus on the actual job posting.
     Today's date is {datetime.date.today().isoformat()}. Use it to calculate YYYY-MM-DD from English or Arabic relative times (e.g. '1w', '2d', '1 week ago', 'منذ 3 أسابيع', 'قبل يومين', 'أمس').
-    
+
     Webpage Text:
     {page_text}
     """

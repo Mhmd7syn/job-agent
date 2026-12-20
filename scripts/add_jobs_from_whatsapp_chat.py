@@ -34,7 +34,8 @@ def clean_url(url_match: str) -> str:
 def extract_urls_from_text(text: str) -> List[str]:
     """Extract all valid URLs from a message, cleaning punctuation."""
     found_urls = URL_REGEX.findall(text or '')
-    return [clean_url(u) for u in found_urls if len(clean_url(u)) > 8]
+    cleaned = [clean_url(u) for u in found_urls if len(clean_url(u)) > 8]
+    return [u for u in cleaned if 'whatsapp.com/channel/' not in u.lower()]
 
 
 def _flush_txt_message(current_msg: Dict[str, Any], current_text_lines: List[str], messages: List[Dict[str, Any]]) -> None:
@@ -44,15 +45,27 @@ def _flush_txt_message(current_msg: Dict[str, Any], current_text_lines: List[str
     current_msg['text'] = full_text
     current_msg['urls'] = urls
 
+    # Check if all URLs are just root/homepage URLs (path is empty or '/' and no query string)
+    def is_root_url(u: str) -> bool:
+        from urllib.parse import urlparse
+        try:
+            parsed = urlparse(u)
+            return parsed.path in ('', '/') and not parsed.query
+        except Exception:
+            return False
+
+    is_text_only = len(full_text) > 120 and urls and all(is_root_url(u) for u in urls)
+
     for url in urls:
         messages.append({
-            'url': url,
+            'url': '' if is_text_only else url,
             'text': full_text,
             'status': current_msg['status'],
             'is_scholarship': current_msg.get('is_scholarship', False),
             'is_applied': current_msg.get('is_applied', False),
             'is_liked': current_msg.get('is_liked', False),
-            'is_text_only': False
+            'is_text_only': is_text_only,
+            'msg_date': current_msg.get('msg_date')
         })
 
     if not urls:
@@ -63,7 +76,8 @@ def _flush_txt_message(current_msg: Dict[str, Any], current_text_lines: List[str
             'is_scholarship': current_msg.get('is_scholarship', False),
             'is_applied': current_msg.get('is_applied', False),
             'is_liked': current_msg.get('is_liked', False),
-            'is_text_only': True
+            'is_text_only': True,
+            'msg_date': current_msg.get('msg_date')
         })
 
 
@@ -81,17 +95,27 @@ def parse_whatsapp_chat_txt_format(content: str) -> List[Dict[str, Any]]:
 
     for line in lines:
         # Match user messages: [date, time] Person: message - note "You" not "You:"
-        match = re.match(r'\[[\d/]+,? [\d:]+\s*(?:AM|PM)?\]\s*You:\s*(.+)', line, re.IGNORECASE)
+        match = re.match(r'\[([\d/]+),?\s*[\d:]+\s*(?:AM|PM)?\]\s*You:\s*(.+)', line, re.IGNORECASE)
         if match:
             # Save previous message if exists
             if current_msg:
                 _flush_txt_message(current_msg, current_text_lines, messages)
 
             # Start new message
-            text = match.group(1).strip()
+            text = match.group(2).strip()
+            msg_date_str = match.group(1).strip()
             urls = extract_urls_from_text(text)
 
             is_scholarship = bool(re.search(r'scholarships?|fellowships?|منحة|منح', text, re.IGNORECASE))
+
+            # Parse the date string to YYYY-MM-DD
+            msg_date = None
+            for fmt in ('%m/%d/%y', '%m/%d/%Y'):
+                try:
+                    msg_date = datetime.strptime(msg_date_str, fmt).strftime('%Y-%m-%d')
+                    break
+                except ValueError:
+                    continue
 
             current_msg = {
                 'text': text,
@@ -100,7 +124,8 @@ def parse_whatsapp_chat_txt_format(content: str) -> List[Dict[str, Any]]:
                 'is_applied': False,
                 'is_liked': False,
                 'status': 'pending',
-                'is_text_only': False
+                'is_text_only': False,
+                'msg_date': msg_date
             }
             current_text_lines = [text]
             continue
@@ -227,6 +252,7 @@ def add_job_from_message(msg: Dict[str, Any], dedup_tracker: Set[str]) -> Dict[s
     is_liked = msg.get('is_liked', False)
     is_applied = msg.get('is_applied', False)
     is_text_only = msg.get('is_text_only', False)
+    msg_date = msg.get('msg_date')
 
     try:
         # Scrape job details
@@ -234,15 +260,17 @@ def add_job_from_message(msg: Dict[str, Any], dedup_tracker: Set[str]) -> Dict[s
             job_dict = scrape_job_from_url(url=url, scraper_type='auto', is_scholarship=is_scholarship)
         else:
             # Text-only message
-            job_dict = scrape_job_from_url(url='', raw_text=text[:5000], scraper_type='generic', is_scholarship=is_scholarship)
+            job_dict = scrape_job_from_url(url='', raw_text=text, scraper_type='generic', is_scholarship=is_scholarship)
+            if text and not job_dict.get('description'):
+                job_dict['description'] = text
 
         if not job_dict or not job_dict.get('title'):
             return {'status': 'error', 'reason': 'Could not extract job details'}
 
-        # Skip if score is non-positive (not related)
+        # Skip if score is non-positive (not related) and not liked/applied/scholarship
         score = job_dict.get('relevance_score', 0)
-        if score <= 0:
-            return {'status': 'pruned', 'reason': f'Job relevance score ({score}) <= 0, not related'}
+        if score <= 0 and not is_liked and not is_scholarship and not is_applied:
+            return {'status': 'pruned', 'reason': f'Job relevance score ({score}) <= 0, not related', 'score': score}
 
         # Set status
         job_dict['status'] = 'liked' if is_liked else ('pending' if not is_applied else 'liked')
@@ -254,6 +282,10 @@ def add_job_from_message(msg: Dict[str, Any], dedup_tracker: Set[str]) -> Dict[s
             job_dict['applied_at'] = datetime.now().isoformat()
             if not job_dict.get('apply_channel'):
                 job_dict['apply_channel'] = 'manual'
+
+        # For text-only messages, use the WhatsApp message date if available and job date is today (default)
+        if is_text_only and msg_date and job_dict.get('date_posted') == datetime.now().strftime('%Y-%m-%d'):
+            job_dict['date_posted'] = msg_date
 
         # Update the URL if it was extracted from text (like Impact Hackathon)
         if not url and job_dict.get('job_url'):
@@ -272,7 +304,8 @@ def add_job_from_message(msg: Dict[str, Any], dedup_tracker: Set[str]) -> Dict[s
             'title': saved_job.get('title'),
             'company': saved_job.get('company'),
             'url': url,
-            'is_new': is_new
+            'is_new': is_new,
+            'score': score
         }
 
     except Exception as e:
@@ -338,7 +371,7 @@ def process_whatsapp_chat_file(filepath: str, dry_run: bool = False) -> Dict[str
                     results['added'].append(result)
                 else:
                     results['updated'].append(result)
-                print(f"[{result['status'].upper()}] {result.get('title')} @ {result.get('company')} (score: ?)")
+                print(f"[{result['status'].upper()}] {result.get('title')} @ {result.get('company')} (score: {result.get('score', '?')})")
             elif result['status'] == 'duplicate':
                 results['duplicates'].append({'url': url, 'reason': result.get('reason')})
                 print(f"[DUPLICATE] {result.get('reason')}")
