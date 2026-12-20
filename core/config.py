@@ -229,8 +229,8 @@ TARGET_LOCATIONS = []
 TARGET_LEVELS = []
 LEVEL_EXCLUDE = []
 SITES = []
-RESULTS_PER_TERM = 15
-HOURS_OLD = 168
+RESULTS_PER_TERM = 10
+HOURS_OLD = None
 MAX_JOBS_TO_SEND = 10
 USER_BRIEF = ""
 GLOBAL_REMOTE_KEYWORDS = []
@@ -294,8 +294,8 @@ def reload_config():
     ])
 
     SITES = _config_data.get("SITES", ["linkedin", "wuzzuf", "bayt", "glassdoor", "tanqeeb", "indeed"])
-    RESULTS_PER_TERM = _config_data.get("RESULTS_PER_TERM", 15)
-    HOURS_OLD = _config_data.get("HOURS_OLD", 168)
+    RESULTS_PER_TERM = _config_data.get("RESULTS_PER_TERM", 10)
+    HOURS_OLD = _config_data.get("HOURS_OLD", None)
     MAX_JOBS_TO_SEND = _config_data.get("MAX_JOBS_TO_SEND", 10)
 
     USER_BRIEF = _config_data.get("USER_BRIEF", """

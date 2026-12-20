@@ -75,8 +75,8 @@
     "tanqeeb",
     "indeed"
   ],
-  "RESULTS_PER_TERM": 15,
-  "HOURS_OLD": 168,
+  "RESULTS_PER_TERM": 10,
+  "HOURS_OLD": null,
   "MAX_JOBS_TO_SEND": 10,
   "USER_BRIEF": "I am a software and AI professional looking for Junior or Entry-level positions.\nMy core skills include Python, SQL, Machine Learning, and problem solving.\nI prefer Junior, Intern, or Entry-level positions.",
   "GLOBAL_REMOTE_KEYWORDS": [
