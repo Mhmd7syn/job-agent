@@ -969,10 +969,25 @@
                     </button>
                 </div>
             </div>
-            <!-- Email Copilot Switch Resume Modal -->
-            <div id="email-copilot-switch-resume-modal" class="modal hidden" style="position: absolute; right: 0; top: 100%; margin-top: 0.5rem; min-width: 200px; max-width: 300px;">
-                <div style="background: rgba(0,0,0,0.3); border: 1px solid var(--card-border); border-radius: 0.5rem; padding: 1rem; max-height: 400px; overflow-y: auto;">
-                    <div style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.75rem; font-weight: 600;">Switch Resume</div>
+        </div>
+    </div>
+
+    <!-- Email Copilot Switch Resume Modal (sibling, centered, z-index:110) -->
+        <div id="email-copilot-switch-resume-modal" class="modal hidden" style="z-index: 110;">
+            <div class="modal-content" style="max-width: 440px;">
+                <div class="modal-header">
+                    <h2>Switch Resume</h2>
+                    <button type="button" class="close-btn" onclick="hideEmailCopilotSwitchResumeModal()"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="modal-body">
+                    <div style="margin-bottom: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--card-border);">
+                        <label style="display: block; font-size: 0.75rem; font-weight: 600; color: var(--text-main); margin-bottom: 0.35rem;">Resume File Path</label>
+                        <div style="display: flex; gap: 0.5rem;">
+                            <input type="text" id="email-copilot-custom-cv-path" class="input-field" placeholder="Paste or type full path (e.g. D:\Resumes\CV.pdf)" style="flex: 1; font-size: 0.85rem;" onkeydown="if(event.key==='Enter'){event.preventDefault();applyCustomEmailResumePath();}">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="browseCustomEmailResumePath()" style="white-space: nowrap;"><i class="fa-solid fa-folder-open"></i> Browse...</button>
+                        </div>
+                        <div style="margin-top: 0.35rem; font-size: 0.7rem; color: var(--text-muted);">Tip: In Windows Explorer, Shift+Right-Click → "Copy as path" and paste here.</div>
+                    </div>
                     <div id="email-copilot-switch-resume-list" style="display: grid; grid-template-rows: auto auto; gap: 0.5rem; min-height: 50px;">
                         <span style="color: var(--text-muted); font-size: 0.75rem;">Loading resumes...</span>
                     </div>
@@ -981,8 +996,9 @@
                     </div>
                 </div>
             </div>
+        </div>
 
-            <!-- WhatsApp Application Co-Pilot Modal -->
+        <!-- WhatsApp Application Co-Pilot Modal -->
     <div id="whatsapp-copilot-modal" class="modal hidden">
         <div class="modal-content" style="max-width: 840px;">
             <div class="modal-header">

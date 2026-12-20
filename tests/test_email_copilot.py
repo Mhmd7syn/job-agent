@@ -382,4 +382,149 @@ def test_email_draft_passes_real_company_to_llm():
         assert "Tech Corp" in result["body"]
 
 
+def test_generate_email_draft_cv_path_override():
+    """Verify cv_path parameter overrides role CV resolution in generate_email_draft."""
+    sample_job = {
+        "job_id": "job-cv-override",
+        "title": "Data Scientist",
+        "company": "Test Corp",
+        "location": "Remote",
+        "description": "Looking for a Data Scientist with Python and ML skills.",
+        "apply_payload": {"recipient_email": "hr@testcorp.com", "subject_hint": ""}
+    }
+    mock_client = MagicMock()
+    mock_response = MagicMock()
+    mock_response.text = json.dumps({
+        "body": "Dear Hiring Team,\n\nI'm reaching out to apply for the Data Scientist position.\n\n• Built ML pipelines and optimized models.\n\nI've attached my resume for your review."
+    })
+    mock_client.models.generate_content.return_value = mock_response
+
+    # Pass explicit cv_path that differs from what get_resume_for_role would return
+    with patch("appliers.email_generator.client", mock_client):
+        result = generate_email_draft(job_data=sample_job, cv_path="/custom/path/resume.pdf")
+        assert result["status"] == "success"
+        # The attached cv_path should be the explicit one, not role-resolved
+        assert result["attached_cv"]["path"] == "/custom/path/resume.pdf"
+
+
+def test_generate_email_draft_uses_llm_subject_and_passes_hint():
+    """Verify LLM returns subject from hint with candidate name substitution, and prompt contains hint/name."""
+    sample_job = {
+        "job_id": "job-test-subject",
+        "title": "AI and Automation Engineer",
+        "company": "Tech Corp",
+        "location": "Cairo",
+        "description": "Looking for an AI and Automation Engineer with Python and LLMs.",
+        "apply_payload": {"recipient_email": "hr@techcorp.com", "subject_hint": "AI and Automation Engineer – [Your Name]"}
+    }
+    mock_client = MagicMock()
+    mock_response = MagicMock()
+    mock_response.text = json.dumps({
+        "subject": "AI and Automation Engineer – Jane Doe",
+        "body": "Dear Hiring Team,\n\nI'm reaching out to apply for the AI Engineer position.\n\n• Built scalable LLM workflows.\n\nI've attached my resume for your review and would welcome the opportunity to discuss my fit."
+    })
+    mock_client.models.generate_content.return_value = mock_response
+
+    with patch("appliers.email_generator.client", mock_client), \
+         patch("appliers.email_generator.load_profile", return_value={'personal_info': {'full_name': 'Jane Doe'}, 'writing_style': {}}):
+        result = generate_email_draft(job_data=sample_job)
+        assert result["status"] == "success"
+        assert "[Your Name]" not in result["subject"], "Bracketed placeholder should be replaced"
+        # Assert prompt contents include the hint and candidate name
+        call_kwargs = mock_client.models.generate_content.call_args[1]
+        user_prompt = call_kwargs["contents"]
+        assert "Subject Hint: AI and Automation Engineer – [Your Name]" in user_prompt
+        assert "Candidate Name: Jane Doe" in user_prompt
+        # Assert returned draft subject equals the LLM subject (resolved)
+        assert result["subject"] == "AI and Automation Engineer – Jane Doe"
+
+
+def test_generate_email_draft_falls_back_to_default_subject_when_llm_omits_it():
+    """Verify draft falls back to default subject when LLM omits it."""
+    sample_job = {
+        "job_id": "job-test-fallback",
+        "title": "Data Analyst",
+        "company": "Data Inc",
+        "location": "Remote",
+        "description": "Looking for a Data Analyst with SQL and Python skills.",
+        "apply_payload": {"recipient_email": "hr@data-inc.com", "subject_hint": ""}
+    }
+    mock_client = MagicMock()
+    mock_response = MagicMock()
+    mock_response.text = json.dumps({
+        "body": "Dear Hiring Team,\n\nI am writing to express my strong interest in this position.\n\n• Built production services and pipelines.\n\nI look forward to discussing how my background fits your team."
+    })
+    mock_client.models.generate_content.return_value = mock_response
+
+    with patch("appliers.email_generator.client", mock_client), \
+         patch("appliers.email_generator.load_profile", return_value={'personal_info': {'full_name': 'Jane Doe'}, 'writing_style': {}}):
+        result = generate_email_draft(job_data=sample_job)
+        assert result["status"] == "success"
+        # Assert fallback to default subject format
+        assert result["subject"] == "Application: Data Analyst – Jane Doe"
+
+
+def test_email_draft_request_cv_path_forwarding():
+    """Verify EmailDraftRequest forwards cv_path to generate_email_draft."""
+    from web.routers.copilots import EmailDraftRequest
+
+    req = EmailDraftRequest(job_id="test-job", cv_path="/custom/resume.pdf")
+    assert req.cv_path == "/custom/resume.pdf"
+
+
+def test_get_alternate_resumes_endpoint_no_duplication():
+    """Verify get_alternate_resumes_endpoint does not duplicate primary_cv."""
+    from web.routers.copilots import get_alternate_resumes_endpoint, GetAlternateResumesRequest
+    from unittest.mock import patch
+
+    with patch("web.routers.copilots.get_job_by_id", return_value={"job_id": "test-job"}), \
+         patch("core.applicant_profile.load_profile", return_value={"personal_info": {"resume_base_dir": "/tmp"}}), \
+         patch("core.applicant_profile.scan_resume_directory", return_value={"roles_found": {
+             "ML": {
+                 "primary_cv": {"filename": "ml.pdf", "path": "/tmp/ml.pdf", "size_kb": 10},
+                 "all_pdfs": [
+                     {"filename": "ml.pdf", "path": "/tmp/ml.pdf", "size_kb": 10},
+                     {"filename": "ds.pdf", "path": "/tmp/ds.pdf", "size_kb": 12}
+                 ]
+             }
+         }}):
+        req = GetAlternateResumesRequest(job_id="test-job")
+        res = get_alternate_resumes_endpoint(req)
+        assert "resumes" in res
+        assert len(res["resumes"]) == 2
+        # Verify no duplication: ml.pdf should only appear once
+        paths = [r["path"] for r in res["resumes"]]
+        assert len(paths) == len(set(paths)), f"Duplicate paths found: {paths}"
+
+
+def test_browse_resume_file_endpoint_success():
+    """Test browse_resume_file_endpoint returns selected file path without copying."""
+    import asyncio
+    from web.routers.profile import browse_resume_file_endpoint
+    from unittest.mock import patch
+
+    mock_path = r"C:\Resumes\MyCV.pdf"
+
+    with patch("tkinter.filedialog.askopenfilename", return_value=mock_path):
+        result = asyncio.run(browse_resume_file_endpoint())
+
+    assert result["status"] == "success"
+    assert result["path"] == os.path.abspath(mock_path)
+    assert result["filename"] == "MyCV.pdf"
+    assert "size_kb" in result
+
+
+def test_browse_resume_file_endpoint_cancelled():
+    """Test browse_resume_file_endpoint returns cancelled status when dialog is cancelled."""
+    import asyncio
+    from web.routers.profile import browse_resume_file_endpoint
+    from unittest.mock import patch
+
+    with patch("tkinter.filedialog.askopenfilename", return_value=""):
+        result = asyncio.run(browse_resume_file_endpoint())
+
+    assert result["status"] == "cancelled"
+    assert result["path"] == ""
+
+
 

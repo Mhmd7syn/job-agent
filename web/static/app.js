@@ -713,7 +713,7 @@ function refreshSettingsUI() {
     const minSkillsEl = document.getElementById('config-min-matched-skills');
     if (minSkillsEl) minSkillsEl.value = currentConfig.MIN_MATCHED_SKILLS !== undefined ? currentConfig.MIN_MATCHED_SKILLS : 2;
     const rptEl = document.getElementById('config-results-per-term');
-    if (rptEl) rptEl.value = currentConfig.RESULTS_PER_TERM || 15;
+    if (rptEl) rptEl.value = currentConfig.RESULTS_PER_TERM || 10;
     const retEl = document.getElementById('config-retention-days');
     if (retEl) retEl.value = currentConfig.job_retention_days || 90;
 
@@ -1555,8 +1555,8 @@ async function saveSettings() {
     newConfig.SITES = getTagInputValues('config-sites');
     const minSkillsVal = parseInt(document.getElementById('config-min-matched-skills')?.value);
     newConfig.MIN_MATCHED_SKILLS = !isNaN(minSkillsVal) ? minSkillsVal : 2;
-    newConfig.RESULTS_PER_TERM = parseInt(document.getElementById('config-results-per-term')?.value) || 15;
-    newConfig.HOURS_OLD = currentConfig.HOURS_OLD || 168;
+    newConfig.RESULTS_PER_TERM = parseInt(document.getElementById('config-results-per-term')?.value) || 10;
+    newConfig.HOURS_OLD = currentConfig.HOURS_OLD !== undefined ? currentConfig.HOURS_OLD : null;
     newConfig.MAX_JOBS_TO_SEND = currentConfig.MAX_JOBS_TO_SEND || 10;
     newConfig.job_retention_days = parseInt(document.getElementById('config-retention-days')?.value) || 90;
 
@@ -1911,30 +1911,18 @@ function createRoleResumeOverviewItem(idx, title, resumePath, cardEl = null) {
         }
     };
 
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = '.pdf,.docx,.doc,.txt';
-    fileInput.style = 'display: none;';
-    fileInput.onchange = (e) => {
-        if (e.target.files && e.target.files.length > 0) {
-            const targetInput = cardEl ? cardEl.querySelector('.role-resume-input') : pathInput;
-            const targetBadge = cardEl ? cardEl.querySelector(`#role-resume-status-${cardEl.dataset.index}`) : badge;
-            uploadRoleResumeFile(e.target.files[0], targetInput, targetBadge, idx).then(() => {
-                pathInput.value = targetInput.value;
-                badge.innerHTML = `<span style="color: var(--success);"><i class="fa-solid fa-circle-check"></i> Resume Assigned</span>`;
-            });
-        }
-    };
-
     const browseBtn = document.createElement('button');
     browseBtn.type = 'button';
     browseBtn.className = 'btn btn-secondary btn-sm';
     browseBtn.style = 'white-space: nowrap; font-size: 0.8rem; padding: 0.4rem 0.75rem;';
-    browseBtn.innerHTML = '<i class="fa-solid fa-file-arrow-up"></i> Upload / Browse';
-    browseBtn.onclick = () => fileInput.click();
+    browseBtn.innerHTML = '<i class="fa-solid fa-folder-open"></i> Browse...';
+    browseBtn.onclick = () => {
+        const targetInput = cardEl ? cardEl.querySelector('.role-resume-input') : pathInput;
+        const targetBadge = cardEl ? cardEl.querySelector('#role-resume-status-' + cardEl.dataset.index) : badge;
+        browseRoleResumePath(targetInput, targetBadge, pathInput, badge);
+    };
 
     inputRow.appendChild(pathInput);
-    inputRow.appendChild(fileInput);
     inputRow.appendChild(browseBtn);
     item.appendChild(inputRow);
 
@@ -2021,23 +2009,15 @@ function addRoleCard(container, index, title, enTerms, maxExp, resumePath = '', 
         renderRoleResumesOverview();
     };
 
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = '.pdf,.docx,.doc,.txt';
-    fileInput.style = 'display: none;';
-    fileInput.onchange = (e) => {
-        if (e.target.files && e.target.files.length > 0) {
-            const badge = card.querySelector(`#role-resume-status-${index}`);
-            uploadRoleResumeFile(e.target.files[0], resumeInput, badge, index);
-        }
+    const browseBtn = document.createElement('button');
+    browseBtn.type = 'button';
+    browseBtn.className = 'btn btn-secondary btn-sm';
+    browseBtn.style = 'white-space: nowrap; padding: 0.5rem 0.8rem; font-size: 0.82rem;';
+    browseBtn.innerHTML = '<i class="fa-solid fa-folder-open"></i> Browse...';
+    browseBtn.onclick = () => {
+        const badge = card.querySelector(`#role-resume-status-${index}`);
+        browseRoleResumePath(resumeInput, badge);
     };
-
-    const uploadBtn = document.createElement('button');
-    uploadBtn.type = 'button';
-    uploadBtn.className = 'btn btn-secondary btn-sm';
-    uploadBtn.style = 'white-space: nowrap; padding: 0.5rem 0.8rem; font-size: 0.82rem;';
-    uploadBtn.innerHTML = '<i class="fa-solid fa-file-arrow-up"></i> Upload / Browse';
-    uploadBtn.onclick = () => fileInput.click();
 
     const reExtractBtn = document.createElement('button');
     reExtractBtn.type = 'button';
@@ -2096,8 +2076,7 @@ function addRoleCard(container, index, title, enTerms, maxExp, resumePath = '', 
     };
 
     resumeRow.appendChild(resumeInput);
-    resumeRow.appendChild(fileInput);
-    resumeRow.appendChild(uploadBtn);
+    resumeRow.appendChild(browseBtn);
     resumeRow.appendChild(reExtractBtn);
     resumeRow.appendChild(clearBtn);
 
@@ -3560,7 +3539,7 @@ let currentEmailCvPath = null;
 let currentEmailRawBody = null;
 let currentEmailPersonalSig = null;
 
-async function openEmailCopilotModal(jobId, forceRegenerate = false, userInstructions = null) {
+async function openEmailCopilotModal(jobId, forceRegenerate = false, userInstructions = null, cvPath = null) {
     currentEmailJobId = jobId;
     const job = allJobs.find(j => String(j.job_id) === String(jobId));
     if (!job) {
@@ -3579,6 +3558,10 @@ async function openEmailCopilotModal(jobId, forceRegenerate = false, userInstruc
     const instructionsEl = document.getElementById('email-copilot-instructions');
     if (!forceRegenerate && instructionsEl) {
         instructionsEl.value = '';
+    }
+    // If not force regenerating and no explicit cvPath provided, reset currentEmailCvPath
+    if (!forceRegenerate && !cvPath) {
+        currentEmailCvPath = null;
     }
     const instructions = userInstructions !== null ? userInstructions : (instructionsEl ? instructionsEl.value.trim() : null);
 
@@ -3651,6 +3634,9 @@ async function openEmailCopilotModal(jobId, forceRegenerate = false, userInstruc
         if (instructions) {
             payloadBody.user_instructions = instructions;
         }
+        if (cvPath) {
+            payloadBody.cv_path = cvPath;
+        }
         const res = await fetch('/api/email/generate-draft', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3678,7 +3664,12 @@ async function openEmailCopilotModal(jobId, forceRegenerate = false, userInstruc
             if (cvMetaEl) {
                 const sizeText = cvInfo.size_kb ? `${cvInfo.size_kb} KB` : '';
                 const pathText = cvInfo.path || 'Configured role resume';
-                cvMetaEl.textContent = `${sizeText ? sizeText + ' • ' : ''}${pathText}`;
+                if (cvInfo.path && cvInfo.exists === false) {
+                    cvMetaEl.innerHTML = `<span style="color: #f59e0b;">⚠️ File not found: ${cvInfo.path}</span>`;
+                    showToast(`Resume file not found at ${cvInfo.path}`, 'warning', 'fa-circle-exclamation');
+                } else {
+                    cvMetaEl.textContent = `${sizeText ? sizeText + ' • ' : ''}${pathText}`;
+                }
             }
 
             if (badgeEl) {
@@ -3743,10 +3734,10 @@ function hideEmailCopilotModal() {
     if (modal) modal.classList.add('hidden');
 }
 
-function regenerateEmailDraft() {
+function regenerateEmailDraft(cvPath = null) {
     if (currentEmailJobId) {
         const instructions = document.getElementById('email-copilot-instructions')?.value.trim() || null;
-        openEmailCopilotModal(currentEmailJobId, true, instructions);
+        openEmailCopilotModal(currentEmailJobId, true, instructions, cvPath || currentEmailCvPath);
     }
 }
 
@@ -3928,19 +3919,25 @@ async function openEmailCopilotSwitchResumeModal() {
         showToast('Please open the email copilot modal first.', 'warning', 'fa-circle-exclamation');
         return;
     }
+    // Pre-fill custom path input with current resume path
+    const customPathInput = document.getElementById('email-copilot-custom-cv-path');
+    if (customPathInput) {
+        customPathInput.value = currentEmailCvPath || '';
+    }
     const res = await fetch('/api/ats/get-alternate-resumes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ job_id: currentEmailJobId })
     });
+    const resumeList = document.getElementById('email-copilot-switch-resume-list');
+    if (!resumeList) return;
     if (!res.ok) {
-        showToast('Could not load alternate resumes.', 'danger', 'fa-circle-xmark');
+        resumeList.innerHTML = '<span style="color: var(--text-muted); font-size: 0.75rem;">Could not load saved resumes. You can still enter a custom path above.</span>';
+        document.getElementById('email-copilot-switch-resume-modal').classList.remove('hidden');
         return;
     }
     const data = await res.json();
-    const resumeList = document.getElementById('email-copilot-switch-resume-list');
-    if (!resumeList) return;
-    const resumes = data.alternate_resumes || [];
+    const resumes = data.resumes || data.alternate_resumes || [];
     if (resumes.length === 0) {
         resumeList.innerHTML = '<span style="color: var(--text-muted); font-size: 0.75rem;">No resumes found</span>';
         document.getElementById('email-copilot-switch-resume-modal').classList.remove('hidden');
@@ -3957,7 +3954,8 @@ async function openEmailCopilotSwitchResumeModal() {
     let options = '';
     resumes.forEach(r => {
         const isCurrent = currentEmailCvPath && (r.path === currentEmailCvPath || r.path.includes(currentEmailCvPath.replace(/\\/g, '/')));
-        options += `<div data-path="${r.path}" data-filename="${r.filename}" style="padding: 0.5rem 0.75rem; border: 1px solid var(--card-border); border-radius: 0.3rem; cursor: pointer; transition: background 0.2s; ${isCurrent ? 'background: rgba(16, 185, 129, 0.15);' : ''}" onmouseover="this.style.background='rgba(99,102,241,0.1)'" onmouseout="this.style.background=''">${r.filename} <span style="font-size: 0.65rem; color: var(--text-muted);">(${r.role})</span></div>`;
+        const baseBg = isCurrent ? 'rgba(16, 185, 129, 0.15)' : '';
+        options += `<div data-path="${r.path}" data-filename="${r.filename}" style="padding: 0.5rem 0.75rem; border: 1px solid var(--card-border); border-radius: 0.3rem; cursor: pointer; transition: background 0.2s; ${isCurrent ? 'background: rgba(16, 185, 129, 0.15);' : ''}" onmouseover="this.style.background='rgba(99,102,241,0.1)'" onmouseout="this.style.background='${baseBg}'">${r.filename} <span style="font-size: 0.65rem; color: var(--text-muted);">(${r.role})</span></div>`;
     });
     resumeList.innerHTML = options;
     // Add click handler to each resume option
@@ -3985,9 +3983,74 @@ function handleEmailResumeSelect(cv_path, filename) {
     if (cvMetaEl) cvMetaEl.textContent = 'Switched to: ' + filename;
 
     // Regenerate email with new resume
-    regenerateEmailDraft();
+    regenerateEmailDraft(cv_path);
     hideEmailCopilotSwitchResumeModal();
     showToast(`Switched to ${filename}`, 'success', 'fa-sparkles');
+}
+
+function applyCustomEmailResumePath() {
+    const input = document.getElementById('email-copilot-custom-cv-path');
+    if (!input) return;
+    let cvPath = input.value.trim();
+    cvPath = cvPath.replace(/^["']|["']$/g, '').trim();
+    if (!cvPath) {
+        showToast('Please enter a resume file path.', 'warning', 'fa-circle-exclamation');
+        return;
+    }
+    const filename = cvPath.split(/[/\\]/).pop() || 'Resume.pdf';
+    handleEmailResumeSelect(cvPath, filename);
+}
+
+async function browseCustomEmailResumePath() {
+    try {
+        const res = await fetch('/api/browse-resume-file', { method: 'POST' });
+        const data = await res.json();
+        if (data.status === 'success' && data.path) {
+            const input = document.getElementById('email-copilot-custom-cv-path');
+            if (input) {
+                input.value = data.path;
+            }
+            applyCustomEmailResumePath();
+        } else if (data.status === 'cancelled') {
+            // User cancelled - do nothing
+        } else {
+            showToast(data.error || 'Failed to select file.', 'danger', 'fa-circle-xmark');
+        }
+    } catch (err) {
+        console.error('Error browsing for resume:', err);
+        showToast('Error opening file browser.', 'danger', 'fa-circle-xmark');
+    }
+}
+
+async function browseRoleResumePath(inputEl, statusBadgeEl, syncInputEl = null, syncBadgeEl = null) {
+    try {
+        const res = await fetch('/api/browse-resume-file', { method: 'POST' });
+        const data = await res.json();
+        if (data.status === 'success' && data.path) {
+            if (inputEl) {
+                inputEl.value = data.path;
+                inputEl.dispatchEvent(new Event('input'));
+            }
+            if (syncInputEl) {
+                syncInputEl.value = data.path;
+            }
+            if (statusBadgeEl) {
+                statusBadgeEl.innerHTML = '<span style="color: var(--success);"><i class="fa-solid fa-circle-check"></i> ' + escapeHtml(data.filename) + '</span>';
+            }
+            if (syncBadgeEl) {
+                syncBadgeEl.innerHTML = '<span style="color: var(--success);"><i class="fa-solid fa-circle-check"></i> Resume Assigned</span>';
+            }
+            renderRoleResumesOverview();
+            showToast('Selected: ' + data.filename, 'success', 'fa-check');
+        } else if (data.status === 'cancelled') {
+            // User cancelled - no toast needed
+        } else {
+            showToast(data.error || 'Failed to select file.', 'danger', 'fa-circle-xmark');
+        }
+    } catch (err) {
+        console.error('Error browsing for resume:', err);
+        showToast('Error opening file browser.', 'danger', 'fa-circle-xmark');
+    }
 }
 
 function hideEmailCopilotSwitchResumeModal() {
@@ -4939,7 +5002,7 @@ async function openSwitchResumeModal() {
     const data = await res.json();
     const resumeList = document.getElementById('switch-resume-list');
     if (!resumeList) return;
-    const resumes = data.alternate_resumes || [];
+    const resumes = data.resumes || data.alternate_resumes || [];
     if (resumes.length === 0) {
         resumeList.innerHTML = '<span style="color: var(--text-muted); font-size: 0.75rem;">No resumes found</span>';
         document.getElementById('switch-resume-modal').classList.remove('hidden');

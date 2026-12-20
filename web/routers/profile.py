@@ -3,6 +3,7 @@ import sys
 import shutil
 import logging
 import subprocess
+import asyncio
 from typing import Dict, Any, Optional, List
 from fastapi import APIRouter, HTTPException, UploadFile, File
 from pydantic import BaseModel
@@ -61,12 +62,12 @@ async def check_resume_file_endpoint(req: Dict[str, Any]):
     path = (req.get("path") or "").strip()
     if not path:
         return {"exists": False, "filename": "", "size_kb": 0}
-    
+
     if not os.path.isabs(path):
         resolved = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), path)
     else:
         resolved = path
-        
+
     exists = os.path.exists(resolved) and os.path.isfile(resolved)
     size_kb = round(os.path.getsize(resolved) / 1024, 1) if exists else 0
     return {
@@ -75,6 +76,45 @@ async def check_resume_file_endpoint(req: Dict[str, Any]):
         "filename": os.path.basename(resolved),
         "size_kb": size_kb
     }
+
+
+@router.post("/api/browse-resume-file")
+async def browse_resume_file_endpoint():
+    """Opens a native file dialog (Windows) for selecting a resume file and returns the chosen path."""
+    def _open_dialog():
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes('-topmost', True)
+            file_path = filedialog.askopenfilename(
+                title="Select Resume File",
+                filetypes=[("Resume Files", "*.pdf *.docx *.doc"), ("All Files", "*.*")]
+            )
+            root.destroy()
+            return file_path
+        except Exception as e:
+            logger.error(f"Error opening file dialog: {e}")
+            return ""
+
+    try:
+        file_path = await asyncio.to_thread(_open_dialog)
+        if not file_path:
+            return {"status": "cancelled", "path": ""}
+
+        abs_path = os.path.abspath(file_path)
+        size_kb = round(os.path.getsize(abs_path) / 1024, 1) if os.path.exists(abs_path) else 0
+        return {
+            "status": "success",
+            "path": abs_path,
+            "filename": os.path.basename(abs_path),
+            "size_kb": size_kb
+        }
+    except Exception as e:
+        logger.error(f"Error in browse_resume_file_endpoint: {e}")
+        return {"status": "error", "error": str(e), "path": ""}
+
 
 @router.get("/api/auto-apply/settings")
 def get_auto_apply_settings_endpoint():

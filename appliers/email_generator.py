@@ -54,13 +54,16 @@ EMAIL_SYSTEM_PROMPT = (
     "- Bullet points must each be on their own line with bullet markers (• or -).\n"
     "- Do not invent skills or experience not present in the CV.\n"
     "- Never refer to the company as 'Confidential' or use placeholder names. If the company is omitted or confidential, refer only to the position.\n"
-    "- Do not include a subject line or signature block (signature will be added manually; output only the email body)."
+    "- SUBJECT LINE: Generate the email subject in the separate 'subject' field. If a Subject Hint is provided (not 'None specified'), follow its format/wording and preserve any job codes/reference IDs, while replacing any placeholder tokens (e.g., [Your Name], <Your Name>, {Your Name}, [Role], etc.) with the actual Candidate Name or Position. Never leave bracketed placeholders in the subject. If no specific Subject Hint is provided, use 'Application: {Role} – {Candidate Name}' (omit name if not specified).\n"
+    "- Do not include a subject line or signature block inside the email 'body' (subject goes in the separate 'subject' field; signature will be added manually; output only the email body)."
 )
 
 EMAIL_USER_PROMPT_TEMPLATE = """Write an email job application for the following position:
 
 Position: {position}
 Location: {location}
+Candidate Name: {candidate_name}
+Subject Hint: {subject_hint}
 
 Job Description:
 \"\"\"
@@ -76,7 +79,7 @@ Candidate Resume Text:
 
 class EmailDraftSchema(BaseModel):
     body: str = Field(description="The concise email application body from greeting to closing statement, without signature block.")
-
+    subject: str = Field(description="Concise email subject line following any provided Subject Hint with placeholders like [Your Name] replaced by real values.")
 
 
 from core.whatsapp_bot import notify_whatsapp_candidate
@@ -86,7 +89,8 @@ def generate_email_draft(
     job_id: Optional[str] = None,
     job_data: Optional[Dict[str, Any]] = None,
     force_regenerate: bool = False,
-    user_instructions: Optional[str] = None
+    user_instructions: Optional[str] = None,
+    cv_path: Optional[str] = None
 ) -> Dict[str, Any]:
     """
     Generates a personalized, tailored email application draft for an active job opening.
@@ -115,12 +119,21 @@ def generate_email_draft(
     recipient_email = apply_payload.get("recipient_email", "")
     subject_hint = apply_payload.get("subject_hint", "")
 
+    # Track if cv_path was explicitly provided (not None)
+    explicit_cv_path = cv_path is not None
+
     # Locate role-specific resume PDF
-    cv_path = get_resume_for_role(job_title)
+    if cv_path is None:
+        # Check saved email for cv_path first, then fall back to role CV
+        saved_email = apply_payload.get("generated_email")
+        if saved_email and isinstance(saved_email, dict) and saved_email.get("cv_path"):
+            cv_path = saved_email["cv_path"]
+        else:
+            cv_path = get_resume_for_role(job_title)
 
     # Check if a draft was already generated and saved to this job
     saved_email = apply_payload.get("generated_email")
-    if not force_regenerate and not user_instructions and saved_email and isinstance(saved_email, dict) and saved_email.get("body"):
+    if not force_regenerate and not user_instructions and not explicit_cv_path and saved_email and isinstance(saved_email, dict) and saved_email.get("body"):
         logger.info(f"Using saved email draft for job {target_job_id}")
         return {
             "status": "success",
@@ -177,14 +190,6 @@ def generate_email_draft(
     # 1. Deterministic subject line
     default_subject = f"Application: {job_title} – {candidate_name}" if candidate_name else f"Application: {job_title}"
     clean_hint = (subject_hint or "").strip()
-    has_specific_code = (
-        clean_hint
-        and len(clean_hint) >= 3
-        and clean_hint.lower() not in [job_title.lower(), "none specified", "none", "application"]
-        and not clean_hint.lower().startswith("application for")
-    )
-
-    subject = clean_hint if has_specific_code else default_subject
 
     # 2. Deterministic signature block from configuration
     signature = signature_text
@@ -193,8 +198,10 @@ def generate_email_draft(
     user_prompt = EMAIL_USER_PROMPT_TEMPLATE.format(
         position=target_position,
         location=location or "Not specified",
+        candidate_name=candidate_name or "Not specified",
+        subject_hint=clean_hint or "None specified",
         description=description[:4000],
-        cv_text=cv_text[:6000] if cv_text else "Technical background in software development and data science."
+        cv_text=cv_text[:6000] if cv_text else "Technical background in software development and data science.",
     )
 
     # 4. Candidate tone & writing voice matching
@@ -251,6 +258,7 @@ def generate_email_draft(
             "recipient_email": recipient_email
         }
 
+    subject = (parsed_draft.get('subject') or '').strip() or default_subject
     raw_body = parsed_draft.get('body', '').strip()
     full_body = f"{raw_body}\n\n{signature}" if signature else raw_body
     now_iso = datetime.now().isoformat()
@@ -266,7 +274,8 @@ def generate_email_draft(
                 "raw_ai_body": raw_body,
                 "recipient_email": recipient_email,
                 "personal_signature": signature_html or signature,
-                "generated_at": now_iso
+                "generated_at": now_iso,
+                "cv_path": cv_path
             }
         )
 

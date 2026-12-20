@@ -33,6 +33,7 @@ class EmailDraftRequest(BaseModel):
     job_id: str
     force_regenerate: Optional[bool] = False
     user_instructions: Optional[str] = None
+    cv_path: Optional[str] = None
 
 class SaveEmailDraftRequest(BaseModel):
     job_id: str
@@ -74,11 +75,14 @@ class MarkAppliedRequest(BaseModel):
 
 @router.post("/api/email/generate-draft")
 def generate_email_draft_endpoint(req: EmailDraftRequest):
-    draft = generate_email_draft(
-        job_id=req.job_id,
-        force_regenerate=bool(req.force_regenerate),
-        user_instructions=req.user_instructions
-    )
+    kwargs = {
+        "job_id": req.job_id,
+        "force_regenerate": bool(req.force_regenerate),
+        "user_instructions": req.user_instructions,
+    }
+    if req.cv_path is not None:
+        kwargs["cv_path"] = req.cv_path
+    draft = generate_email_draft(**kwargs)
     if draft.get("status") == "error":
         raise HTTPException(status_code=404, detail=draft.get("message", "Job not found"))
     return draft
@@ -578,7 +582,7 @@ def get_alternate_resumes_endpoint(req: GetAlternateResumesRequest):
             })
         # Add all PDFs in the folder (excluding ATS-specific ones)
         for pdf in role_data.get("all_pdfs", []):
-            if pdf not in [r["path"] for r in all_resumes]:
+            if pdf.get("path") not in [r["path"] for r in all_resumes]:
                 all_resumes.append({
                     "filename": pdf.get("filename", "resume.pdf"),
                     "path": pdf.get("path", ""),
