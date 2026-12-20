@@ -346,7 +346,12 @@ def reinject_scraped_job(
     try:
         from scrapers.link_scraper import scrape_job_from_url
         scraped_job = scrape_job_from_url(apply_url)
-        if scraped_job and scraped_job.get('title'):
+        _placeholder_values = ('Unknown', 'Not specified', '')
+        if scraped_job and scraped_job.get('title') and scraped_job.get('title') not in _placeholder_values:
+            # Don't let a scraped placeholder company wipe out a real one
+            if (job.get('company') and job.get('company') not in _placeholder_values
+                    and scraped_job.get('company') in _placeholder_values):
+                scraped_job['company'] = job.get('company')
             if not scraped_job.get('apply_url'):
                 scraped_job['apply_url'] = apply_url
             if job_url:
