@@ -27,14 +27,14 @@ def start_desktop_app():
     )
 
     # Wait until the FastAPI server is actively listening before launching WebView (prevents ERR_CONNECTION_REFUSED)
-    for _ in range(80):
+    for _ in range(400):
         try:
-            with socket.create_connection(("127.0.0.1", 8000), timeout=0.25):
+            with socket.create_connection(("127.0.0.1", 8000), timeout=0.1):
                 break
         except (ConnectionRefusedError, OSError):
             if server_process.poll() is not None:
                 break
-            time.sleep(0.25)
+            time.sleep(0.05)
 
     # Create the native desktop window pointing to the server
     try:
