@@ -603,14 +603,15 @@
                     <input type="text" id="search-input" placeholder="Search jobs or companies...">
                 </div>
                 <div class="filters">
-                    <label style="display: flex; align-items: center; gap: 0.5rem; color: var(--text-main); font-size: 0.9rem; cursor: pointer; background: rgba(0, 0, 0, 0.3); padding: 0.6rem 1rem; border-radius: 0.5rem; border: 1px solid var(--card-border);">
-                        <input type="checkbox" id="show-not-related" style="cursor: pointer; width: 1rem; height: 1rem;">
-                        Show Not Related
-                    </label>
+                    <select id="status-filter">
+                        <option value="all" selected>All Statuses</option>
+                        <option value="liked">Liked</option>
+                        <option value="not_related">Not Related</option>
+                    </select>
                     <select id="applied-filter">
-                        <option value="all">Any Application Status</option>
+                        <option value="all" selected>Any Application Status</option>
                         <option value="applied">Already Applied</option>
-                        <option value="not_applied" selected>Not Yet Applied</option>
+                        <option value="not_applied">Not Yet Applied</option>
                     </select>
                     <select id="role-filter">
                         <option value="all" selected>All Roles</option>
@@ -856,7 +857,7 @@
                     </div>
                     <div style="display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0;">
                         <span id="job-details-score" class="job-score" style="font-size: 0.95rem; padding: 0.3rem 0.6rem;"></span>
-                        <span id="job-details-source" style="font-size: 0.8rem; font-weight: 600; padding: 0.3rem 0.65rem; border-radius: 9999px; white-space: nowrap;"></span>
+                        <a id="job-details-source" style="font-size: 0.8rem; font-weight: 600; padding: 0.3rem 0.65rem; border-radius: 9999px; white-space: nowrap;"></a>
                     </div>
                 </div>
 

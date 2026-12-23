@@ -44,8 +44,8 @@ document.addEventListener('DOMContentLoaded', () => {
     fetchAutoPilotStatus();
     
     document.getElementById('search-input').addEventListener('input', applyFiltersAndSort);
-    document.getElementById('show-not-related').addEventListener('change', applyFiltersAndSort);
     document.getElementById('applied-filter').addEventListener('change', applyFiltersAndSort);
+    document.getElementById('status-filter').addEventListener('change', applyFiltersAndSort);
     document.getElementById('role-filter').addEventListener('change', applyFiltersAndSort);
     document.getElementById('type-filter').addEventListener('change', applyFiltersAndSort);
     document.getElementById('setup-filter').addEventListener('change', applyFiltersAndSort);
@@ -179,10 +179,16 @@ function getEffectiveApplyType(job) {
     return 'manual';
 }
 
+const LIKED_SCORE_BONUS = 10;
+
+function getEffectiveScore(job) {
+    return (job.relevance_score || 0) + (job.status === 'liked' ? LIKED_SCORE_BONUS : 0);
+}
+
 function applyFiltersAndSort() {
     const searchTerm = document.getElementById('search-input').value.toLowerCase();
-    const showNotRelated = document.getElementById('show-not-related').checked;
     const appliedFilter = document.getElementById('applied-filter').value;
+    const statusFilter = document.getElementById('status-filter').value;
     const roleFilter = document.getElementById('role-filter').value;
     const typeFilter = document.getElementById('type-filter').value;
     const setupFilter = document.getElementById('setup-filter').value;
@@ -196,12 +202,12 @@ function applyFiltersAndSort() {
         const descMatch = (job.description || '').toLowerCase().includes(searchTerm);
         if (searchTerm && !titleMatch && !companyMatch && !descMatch) return false;
 
-        // If not showing not_related, filter them out
-        if (!showNotRelated) {
+        if (statusFilter === 'not_related') {
+            if (job.status !== 'not_related') return false;
+        } else {
             if (job.status === 'not_related') return false;
+            if (statusFilter === 'liked' && job.status !== 'liked') return false;
         }
-
-
 
         if (appliedFilter === 'applied' && job.is_applied !== 1) return false;
         if (appliedFilter === 'not_applied' && job.is_applied === 1) return false;
@@ -263,12 +269,10 @@ function applyFiltersAndSort() {
     });
 
     filtered.sort((a, b) => {
-        // Liked jobs at the top always
-        if (a.status === 'liked' && b.status !== 'liked') return -1;
-        if (b.status === 'liked' && a.status !== 'liked') return 1;
-
         if (sortFilter === 'score') {
-            const scoreDiff = (b.relevance_score || 0) - (a.relevance_score || 0);
+            const scoreA = getEffectiveScore(a);
+            const scoreB = getEffectiveScore(b);
+            const scoreDiff = scoreB - scoreA;
             if (scoreDiff !== 0) return scoreDiff;
             return new Date(b.date_posted || 0) - new Date(a.date_posted || 0);
         } else if (sortFilter === 'date_new') {
@@ -366,9 +370,9 @@ function createJobCard(job) {
         `;
     } else {
         actionsHtml = `
-            ${job.status !== 'liked' ? 
-                `<button class="btn btn-like" onclick="handleAction('${job.job_id}', 'liked')"><i class="fa-regular fa-heart"></i>Like</button>` : 
-                `<button class="btn btn-like" disabled style="opacity: 0.5"><i class="fa-solid fa-heart"></i>Liked</button>`
+            ${job.status !== 'liked' ?
+                `<button class="btn btn-like" onclick="handleAction('${job.job_id}', 'liked')"><i class="fa-regular fa-heart"></i>Like</button>` :
+                `<button class="btn btn-like" onclick="handleAction('${job.job_id}', 'pending')" title="Click to remove like"><i class="fa-solid fa-heart"></i>Liked</button>`
             }
             <button class="btn btn-reject" onclick="handleAction('${job.job_id}', 'not_related')"><i class="fa-solid fa-xmark"></i>Not Related</button>
             ${detailsBtnHtml}
@@ -449,7 +453,7 @@ function createJobCard(job) {
             <h3 class="job-title" title="${job.title}">${job.title}</h3>
             <div style="display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0;">
                 ${isApplied ? `<span class="tag-channel tag-channel-email" style="font-size: 0.72rem; padding: 0.15rem 0.45rem; border-radius: 999px;" title="Applied"><i class="fa-solid fa-check"></i>Applied</span>` : ''}
-                <span class="job-score" title="Relevance Score"><i class="fa-solid fa-star" style="color:var(--warning); margin-right:4px;"></i>${Math.round(job.relevance_score || 0)}</span>
+                <span class="job-score" title="${job.status === 'liked' ? `Relevance Score (${Math.round(job.relevance_score || 0)} + ${LIKED_SCORE_BONUS} liked bonus)` : 'Relevance Score'}"><i class="fa-solid fa-star" style="color:var(--warning); margin-right:4px;"></i>${Math.round(getEffectiveScore(job))}</span>
                 <button class="btn btn-delete" onclick="deleteSingleJob('${job.job_id}')" title="Delete Job Permanently" style="padding: 0.35rem 0.6rem; font-size: 0.8rem; border-radius: 0.4rem;">
                     <i class="fa-solid fa-trash-can"></i>
                 </button>
@@ -507,41 +511,66 @@ window.renderTable = applyFiltersAndSort;
 
 async function handleAction(jobId, action) {
     const card = document.getElementById(`job-${jobId}`);
-    
-    // Optimistic UI update
-    if (action === 'liked') {
-        card.classList.add('liked-bg');
-        // Replace Like button with Liked
-        const likeBtn = card.querySelector('.btn-like');
-        likeBtn.innerHTML = '<i class="fa-solid fa-heart"></i>Liked';
-        likeBtn.disabled = true;
-        likeBtn.style.opacity = '0.5';
-        showToast('Job marked as liked!', 'liked', 'fa-heart');
-    } else {
-        // Animate out
-        card.style.animation = 'fadeOut 0.3s ease forwards';
-        setTimeout(() => {
-            card.remove();
-            updateJobCount();
-        }, 300);
-        
-        if (action === 'applied') {
-            showToast('Awesome! Marked as applied.', 'success', 'fa-check-circle');
-        } else if (action === 'not_related') {
-            showToast('Job removed.', 'danger', 'fa-trash-can');
-        } else if (action === 'pending') {
-            showToast('Job restored to pending.', 'success', 'fa-rotate-left');
-        }
-    }
-
-    // Update global state
     const jobIndex = allJobs.findIndex(j => j.job_id === jobId);
+    const previousStatus = jobIndex > -1 ? allJobs[jobIndex].status : null;
     if (jobIndex > -1) {
         allJobs[jobIndex].status = action;
     }
+    const updatedJob = jobIndex > -1 ? allJobs[jobIndex] : null;
+    const statusFilter = document.getElementById('status-filter')?.value;
 
-    // AI notification
-    showToast('AI is updating config in background...', 'success', 'fa-robot', 2000);
+    const updateCardScore = (targetCard, job) => {
+        if (!targetCard || !job) return;
+        const scoreEl = targetCard.querySelector('.job-score');
+        if (!scoreEl) return;
+        const baseScore = Math.round(job.relevance_score || 0);
+        scoreEl.innerHTML = `<i class="fa-solid fa-star" style="color:var(--warning); margin-right:4px;"></i>${Math.round(getEffectiveScore(job))}`;
+        scoreEl.title = job.status === 'liked'
+            ? `Relevance Score (${baseScore} + ${LIKED_SCORE_BONUS} liked bonus)`
+            : 'Relevance Score';
+    };
+
+    if (action === 'liked') {
+        if (card) {
+            card.classList.add('liked-bg');
+            const likeBtn = card.querySelector('.btn-like');
+            if (likeBtn) {
+                likeBtn.innerHTML = '<i class="fa-solid fa-heart"></i>Liked';
+                likeBtn.onclick = () => handleAction(jobId, 'pending');
+                likeBtn.title = 'Click to remove like';
+            }
+            updateCardScore(card, updatedJob);
+        }
+        showToast('Job marked as liked!', 'liked', 'fa-heart');
+    } else if (action === 'pending' && previousStatus === 'liked') {
+        if (statusFilter === 'liked' && card) {
+            card.style.animation = 'fadeOut 0.3s ease forwards';
+            setTimeout(() => {
+                card.remove();
+                updateJobCount();
+            }, 300);
+        } else if (card) {
+            card.classList.remove('liked-bg');
+            const likeBtn = card.querySelector('.btn-like');
+            if (likeBtn) {
+                likeBtn.innerHTML = '<i class="fa-regular fa-heart"></i>Like';
+                likeBtn.onclick = () => handleAction(jobId, 'liked');
+                likeBtn.title = '';
+            }
+            updateCardScore(card, updatedJob);
+        }
+        showToast('Like removed.', 'info', 'fa-heart-crack');
+    } else {
+        if (card) {
+            card.style.animation = 'fadeOut 0.3s ease forwards';
+            setTimeout(() => {
+                card.remove();
+                updateJobCount();
+            }, 300);
+        }
+        if (action === 'not_related') showToast('Job removed.', 'danger', 'fa-trash-can');
+        else if (action === 'pending') showToast('Job restored to pending.', 'success', 'fa-rotate-left');
+    }
 
     try {
         await fetch(`/api/jobs/${encodeURIComponent(jobId)}/${action}`, { method: 'POST' });
@@ -3079,12 +3108,35 @@ function openJobDetailsModal(jobId) {
         companyEl.innerHTML = `<i class="fa-regular fa-building" style="margin-right:6px;"></i>${escapeHtml(comp)}`;
     }
     if (scoreEl) {
-        scoreEl.innerHTML = `<i class="fa-solid fa-star" style="color:var(--warning); margin-right:4px;"></i>${Math.round(job.relevance_score || 0)} Match Score`;
+        scoreEl.innerHTML = `<i class="fa-solid fa-star" style="color:var(--warning); margin-right:4px;"></i>${Math.round(getEffectiveScore(job))} Match Score`;
     }
     if (sourceEl) {
         const site = formatSiteName(job.site);
-        sourceEl.className = 'tag';
-        sourceEl.innerHTML = `<i class="fa-solid fa-globe" style="margin-right: 4px;"></i>${escapeHtml(site)}`;
+        let displaySource = site;
+        const normJobUrl = (job.job_url || '').trim().replace(/\/+$/, '');
+        const hasJobLink = Boolean(normJobUrl && (normJobUrl.startsWith('http://') || normJobUrl.startsWith('https://')));
+
+        if (hasJobLink && site === 'Web') {
+            try {
+                const host = new URL(job.job_url).hostname.replace(/^www\./i, '');
+                if (host) displaySource = host;
+            } catch (e) {}
+        }
+        if (hasJobLink) {
+            sourceEl.href = job.job_url;
+            sourceEl.target = '_blank';
+            sourceEl.rel = 'noopener noreferrer';
+            sourceEl.title = `Open original post: ${job.job_url}`;
+            sourceEl.className = 'tag tag-link';
+            sourceEl.innerHTML = `<i class="fa-solid fa-globe"></i>${escapeHtml(displaySource)}<i class="fa-solid fa-arrow-up-right-from-square tag-link-icon"></i>`;
+        } else {
+            sourceEl.removeAttribute('href');
+            sourceEl.removeAttribute('target');
+            sourceEl.removeAttribute('rel');
+            sourceEl.removeAttribute('title');
+            sourceEl.className = 'tag';
+            sourceEl.innerHTML = `<i class="fa-solid fa-globe"></i>${escapeHtml(site)}`;
+        }
     }
 
     // Format Date
@@ -3403,27 +3455,10 @@ function openJobDetailsModal(jobId) {
         if (contentEl) contentEl.innerHTML = renderFormattedJobDescription(currentModalJobText);
     }
 
-    // View Original Job link - ONLY show when distinct from primary action destination
-    const normJobUrl = (job.job_url || '').trim().replace(/\/+$/, '');
-    const normPrimaryUrl = (primaryActionUrl || '').trim().replace(/\/+$/, '');
-    const isDistinctAction = Boolean(
-        normPrimaryUrl && 
-        normJobUrl && 
-        normPrimaryUrl !== normJobUrl && 
-        !normPrimaryUrl.startsWith('javascript:')
-    );
-
+    // View Original Job link - kept hidden to avoid redundancy with #job-details-source pill
+    // (normJobUrl/isDistinctAction logic removed — source pill is the single link)
     if (viewLinkEl) {
-        const hasJobLink = Boolean(normJobUrl && (normJobUrl.startsWith('http://') || normJobUrl.startsWith('https://')));
-        if (hasJobLink && isDistinctAction) {
-            viewLinkEl.href = job.job_url;
-            const siteLabel = job.site ? formatSiteName(job.site) : 'Listing';
-            viewLinkEl.innerHTML = `<i class="fa-solid fa-arrow-up-right-from-square"></i> View on ${escapeHtml(siteLabel)}`;
-            viewLinkEl.classList.remove('hidden');
-        } else {
-            // Hide the duplicate secondary link when primary button opens the same URL
-            viewLinkEl.classList.add('hidden');
-        }
+        viewLinkEl.classList.add('hidden');
     }
 
     // Applied toggle button state
