@@ -21,7 +21,7 @@ class TestDatePenalty(unittest.TestCase):
             "EXCLUDED_COMPANIES": [],
             "FAVORITE_COMPANIES": [],
             "DAILY_DATE_PENALTY": 1.5,
-            "MAX_DATE_PENALTY": 30
+            "MAX_DATE_PENALTY": 45
         }
 
     def _make_job(self, days_old=0, title="Junior AI Engineer", extra_skills=""):
@@ -67,8 +67,8 @@ class TestDatePenalty(unittest.TestCase):
         # Verify exact penalty calculation:
         # At 7 days: 7 * 1.5 = 10.5 -> int(score_today - 10.5)
         self.assertEqual(score_7d, int(score_today - 7 * 1.5))
-        # At 22 days: 22 * 1.5 = 33.0, which is capped at 30:
-        self.assertEqual(score_22d, int(score_today - 30))
+        # At 22 days: 22 * 1.5 = 33.0, which is below cap 45:
+        self.assertEqual(score_22d, int(score_today - 22 * 1.5))
 
     def test_five_day_old_higher_score_job_beats_today_job(self):
         # 5-day-old job with strong match (base score ~64 with favorite company)
@@ -110,24 +110,24 @@ class TestDatePenalty(unittest.TestCase):
         }
         base_score = calculate_score(low_base_job, self.base_config, apply_date_penalty=False)
         final_score = calculate_score(low_base_job, self.base_config, apply_date_penalty=True)
-        # Verify base score is positive and penalty (30) is subtracted without an artificial floor
-        self.assertEqual(final_score, base_score - 30)
-        if base_score < 30:
+        # Verify base score is positive and penalty (45) is subtracted without an artificial floor
+        self.assertEqual(final_score, base_score - 45)
+        if base_score < 45:
             self.assertLess(final_score, 0)
 
-    def test_max_penalty_cap_of_30_is_respected(self):
-        # At 60 days, 60 * 1.5 = 90, but must be capped at 30
+    def test_max_penalty_cap_of_45_is_respected(self):
+        # At 60 days, 60 * 1.5 = 90, but must be capped at 45
         job_today = self._make_job(days_old=0)
         job_60d = self._make_job(days_old=60)
         base = calculate_score(job_today, self.base_config)
         old_score = calculate_score(job_60d, self.base_config)
-        self.assertEqual(base - old_score, 30)
+        self.assertEqual(base - old_score, 45)
 
     def test_apply_date_penalty_flag_returns_unpenalized_base_score(self):
-        old_job = self._make_job(days_old=25)
+        old_job = self._make_job(days_old=35)
         base_score = calculate_score(old_job, self.base_config, apply_date_penalty=False)
         penalized_score = calculate_score(old_job, self.base_config, apply_date_penalty=True)
-        self.assertEqual(base_score - penalized_score, 30)
+        self.assertEqual(base_score - penalized_score, 45)
         # is_valid_job should be True because the job matches career criteria despite age penalty
         self.assertTrue(is_valid_job(old_job, config=self.base_config))
 

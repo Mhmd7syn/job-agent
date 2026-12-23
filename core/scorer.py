@@ -619,7 +619,7 @@ def calculate_score(row, config=None, apply_date_penalty=True):
                 p_date = datetime.strptime(str(post_date_raw).strip()[:10], "%Y-%m-%d").date()
             days_old = max(0, (date.today() - p_date).days)
             daily_penalty = config.get("DAILY_DATE_PENALTY", 1.5) if config else 1.5
-            max_penalty = config.get("MAX_DATE_PENALTY", 30) if config else 30
+            max_penalty = config.get("MAX_DATE_PENALTY", 45) if config else 45
             penalty = min(max_penalty, days_old * daily_penalty)
             score -= penalty
         except Exception as e:
