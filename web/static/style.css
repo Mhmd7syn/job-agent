@@ -252,6 +252,24 @@ header {
     color: var(--primary);
 }
 
+.tag.tag-link {
+    text-decoration: none;
+    color: inherit;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.tag.tag-link:hover {
+    background: rgba(59, 130, 246, 0.15);
+    border-color: rgba(59, 130, 246, 0.45);
+    color: #93c5fd;
+}
+
+.tag.tag-link .tag-link-icon {
+    font-size: 0.65rem;
+    opacity: 0.75;
+}
+
 .manual-job-banner {
     margin-top: 0.65rem;
     background: rgba(0, 0, 0, 0.3);
