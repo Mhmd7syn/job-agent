@@ -291,6 +291,7 @@ class WhatsAppPitchRequest(BaseModel):
     job_id: str
     force_regenerate: Optional[bool] = False
     user_instructions: Optional[str] = None
+    cv_path: Optional[str] = None
 
 class SaveWhatsAppPitchRequest(BaseModel):
     job_id: str
@@ -314,7 +315,8 @@ def generate_whatsapp_pitch_endpoint(req: WhatsAppPitchRequest):
     pitch_data = generate_whatsapp_pitch(
         job_id=req.job_id,
         force_regenerate=bool(req.force_regenerate),
-        user_instructions=req.user_instructions
+        user_instructions=req.user_instructions,
+        cv_path=req.cv_path
     )
     if pitch_data.get("status") == "error":
         raise HTTPException(status_code=404, detail=pitch_data.get("message", "Job not found"))

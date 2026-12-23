@@ -4099,8 +4099,10 @@ let currentWhatsAppJobId = null;
 let currentWhatsAppPhone = null;
 let currentWhatsAppCvPath = null;
 let currentWhatsAppTargetUrl = null;
+let currentWhatsAppRawBody = null;
+let currentWhatsAppPersonalSig = null;
 
-async function openWhatsAppCopilotModal(jobId, forceRegenerate = false, userInstructions = null) {
+async function openWhatsAppCopilotModal(jobId, forceRegenerate = false, userInstructions = null, cvPath = null) {
     currentWhatsAppJobId = jobId;
     const job = allJobs.find(j => String(j.job_id) === String(jobId));
     if (!job) {
@@ -4121,6 +4123,11 @@ async function openWhatsAppCopilotModal(jobId, forceRegenerate = false, userInst
         instructionsEl.value = '';
     }
     const instructions = userInstructions !== null ? userInstructions : (instructionsEl ? instructionsEl.value.trim() : null);
+
+    // If not force regenerating and no explicit cvPath provided, reset currentWhatsAppCvPath
+    if (!forceRegenerate && !cvPath) {
+        currentWhatsAppCvPath = null;
+    }
 
     // Set job title & company
     const titleEl = document.getElementById('whatsapp-copilot-job-title');
@@ -4169,7 +4176,7 @@ async function openWhatsAppCopilotModal(jobId, forceRegenerate = false, userInst
             targetUrlEl.value = savedWhatsapp.whatsapp_url;
         }
         if (badgeEl) {
-            badgeEl.innerHTML = '<i class="fa-solid fa-bookmark" style="color: #34d399;"></i> Saved Message (Ready)';
+            badgeEl.innerHTML = '<i class="fa-solid fa-bookmark" style="color: #60a5fa;"></i> Saved Draft (Ready)';
         }
         if (edgeBtn) {
             edgeBtn.disabled = false;
@@ -4187,11 +4194,7 @@ async function openWhatsAppCopilotModal(jobId, forceRegenerate = false, userInst
     }
 
     if (appliedBtn) {
-        appliedBtn.style.display = job.is_applied === 1 ? 'none' : 'inline-flex';
-        appliedBtn.className = 'btn btn-secondary';
-        appliedBtn.style.borderColor = 'rgba(37, 211, 102, 0.4)';
-        appliedBtn.style.color = '#34d399';
-        appliedBtn.innerHTML = '<i class="fa-solid fa-check"></i> Mark as Applied';
+        appliedBtn.style.display = 'none';
     }
 
     modal.classList.remove('hidden');
@@ -4200,6 +4203,9 @@ async function openWhatsAppCopilotModal(jobId, forceRegenerate = false, userInst
         const payloadBody = { job_id: jobId, force_regenerate: forceRegenerate };
         if (instructions) {
             payloadBody.user_instructions = instructions;
+        }
+        if (cvPath) {
+            payloadBody.cv_path = cvPath;
         }
         const res = await fetch('/api/whatsapp/generate-pitch', {
             method: 'POST',
@@ -4235,16 +4241,19 @@ async function openWhatsAppCopilotModal(jobId, forceRegenerate = false, userInst
             if (cvMetaEl) {
                 const sizeText = cvInfo.size_kb ? `${cvInfo.size_kb} KB` : '';
                 const pathText = cvInfo.path || 'Configured role resume';
-                cvMetaEl.textContent = `${sizeText ? sizeText + ' • ' : ''}${pathText}`;
+                if (cvInfo.path && cvInfo.exists === false) {
+                    cvMetaEl.innerHTML = `<span style="color: #f59e0b;">⚠️ File not found: ${cvInfo.path}</span>`;
+                    showToast(`Resume file not found at ${cvInfo.path}`, 'warning', 'fa-circle-exclamation');
+                } else {
+                    cvMetaEl.textContent = `${sizeText ? sizeText + ' • ' : ''}${pathText}`;
+                }
             }
 
             if (badgeEl) {
                 if (data.is_saved) {
-                    badgeEl.innerHTML = '<i class="fa-solid fa-bookmark" style="color: #34d399;"></i> Saved Message (Ready)';
-                } else if (data.engine && data.engine.includes('gemini')) {
-                    badgeEl.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> Gemini AI Tailored (Saved)';
+                    badgeEl.innerHTML = '<i class="fa-solid fa-bookmark" style="color: #60a5fa;"></i> Saved Draft (Ready)';
                 } else {
-                    badgeEl.innerHTML = '<i class="fa-solid fa-file-lines"></i> Template Pitch (Saved)';
+                    badgeEl.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> Gemini AI Tailored (Saved)';
                 }
             }
 
@@ -4259,33 +4268,45 @@ async function openWhatsAppCopilotModal(jobId, forceRegenerate = false, userInst
             } else if (!job.apply_payload) {
                 job.apply_payload = {};
             }
+            currentWhatsAppRawBody = data.raw_ai_body || data.pitch || '';
+            currentWhatsAppPersonalSig = data.personal_signature || '';
             job.apply_payload.generated_whatsapp = {
                 pitch: data.pitch || pitchEl?.value,
                 key_highlights_used: data.key_highlights_used,
                 phone: data.phone || currentWhatsAppPhone,
                 whatsapp_url: data.whatsapp_url || currentWhatsAppTargetUrl,
                 engine: data.engine,
+                raw_ai_body: currentWhatsAppRawBody,
+                personal_signature: currentWhatsAppPersonalSig,
+                cv_path: cvInfo.path || null,
                 generated_at: data.generated_at
             };
         } else {
+            const errorMsg = data.detail || data.message || 'AI service is unavailable. Application draft discarded.';
             if (pitchEl) {
-                pitchEl.value = 'Failed to generate pitch. Please write your message here.';
-                pitchEl.disabled = false;
+                pitchEl.value = `⚠️ Application Discarded:\n\n${errorMsg}\n\nYou have been notified via WhatsApp.`;
+                pitchEl.disabled = true;
+            }
+            if (badgeEl) {
+                badgeEl.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color: #f59e0b;"></i> Discarded (AI Unavailable)';
             }
             if (edgeBtn) {
-                edgeBtn.disabled = false;
-                edgeBtn.innerHTML = '<i class="fa-brands fa-whatsapp"></i> Open in Edge (WhatsApp Web)';
+                edgeBtn.disabled = true;
+                edgeBtn.innerHTML = '<i class="fa-solid fa-ban"></i> Application Discarded';
             }
         }
     } catch (err) {
         console.error('Error generating WhatsApp pitch:', err);
         if (pitchEl) {
-            pitchEl.value = 'Error connecting to server to generate pitch. Please enter your message manually.';
-            pitchEl.disabled = false;
+            pitchEl.value = '⚠️ Application Discarded: Error communicating with AI service. You have been notified via WhatsApp.';
+            pitchEl.disabled = true;
+        }
+        if (badgeEl) {
+            badgeEl.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color: #ef4444;"></i> Generation Error';
         }
         if (edgeBtn) {
-            edgeBtn.disabled = false;
-            edgeBtn.innerHTML = '<i class="fa-brands fa-whatsapp"></i> Open in Edge (WhatsApp Web)';
+            edgeBtn.disabled = true;
+            edgeBtn.innerHTML = '<i class="fa-solid fa-ban"></i> Application Discarded';
         }
     }
 }
@@ -4295,10 +4316,109 @@ function hideWhatsAppCopilotModal() {
     if (modal) modal.classList.add('hidden');
 }
 
-function regenerateWhatsAppPitch() {
+async function openWhatsAppCopilotSwitchResumeModal() {
+    if (!currentWhatsAppJobId) {
+        showToast('Please open the whatsapp copilot modal first.', 'warning', 'fa-circle-exclamation');
+        return;
+    }
+    const customPathInput = document.getElementById('whatsapp-copilot-custom-cv-path');
+    if (customPathInput) {
+        customPathInput.value = currentWhatsAppCvPath || '';
+    }
+    const resumeList = document.getElementById('whatsapp-copilot-switch-resume-list');
+    if (!resumeList) return;
+    resumeList.innerHTML = '<span style="color: var(--text-muted); font-size: 0.75rem;">Loading resumes...</span>';
+    const res = await fetch('/api/ats/get-alternate-resumes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job_id: currentWhatsAppJobId })
+    });
+    if (!res.ok) {
+        resumeList.innerHTML = '<span style="color: var(--text-muted); font-size: 0.75rem;">Could not load saved resumes.</span>';
+        document.getElementById('whatsapp-copilot-switch-resume-modal').classList.remove('hidden');
+        return;
+    }
+    const data = await res.json();
+    const resumeListEl = document.getElementById('whatsapp-copilot-switch-resume-list');
+    if (!resumeListEl) return;
+    if (data.resumes.length === 0) {
+        resumeListEl.innerHTML = '<span style="color: var(--text-muted); font-size: 0.75rem;">No resumes found</span>';
+        document.getElementById('whatsapp-copilot-switch-resume-modal').classList.remove('hidden');
+        return;
+    }
+    let options = '';
+    data.resumes.forEach(r => {
+        const isCurrent = currentWhatsAppCvPath && r.path === currentWhatsAppCvPath;
+        const baseBg = isCurrent ? 'rgba(16, 185, 129, 0.15)' : '';
+        options += `<div data-path="${r.path}" data-filename="${r.filename}" style="padding: 0.5rem 0.75rem; border: 1px solid var(--card-border); border-radius: 0.3rem; cursor: pointer; transition: background 0.2s; ${isCurrent ? 'background: rgba(16, 185, 129, 0.15);' : ''}" onmouseover="this.style.background='rgba(99,102,241,0.1)'" onmouseout="this.style.background='${baseBg}'">${r.filename} <span style="font-size: 0.65rem; color: var(--text-muted);">(${r.role})</span></div>`;
+    });
+    resumeListEl.innerHTML = options;
+    resumeListEl.querySelectorAll('div').forEach(el => {
+        el.onclick = (e) => {
+            e.stopPropagation();
+            const cvPath = el.dataset.path;
+            const filename = el.dataset.filename;
+            if (cvPath && filename) {
+                handleWhatsAppResumeSelect(cvPath, filename);
+            }
+        };
+    });
+    document.getElementById('whatsapp-copilot-switch-resume-modal').classList.remove('hidden');
+}
+
+function handleWhatsAppResumeSelect(cv_path, filename) {
+    currentWhatsAppCvPath = cv_path;
+    const cvFilenameEl = document.getElementById('whatsapp-copilot-cv-filename');
+    const cvMetaEl = document.getElementById('whatsapp-copilot-cv-meta');
+    if (cvFilenameEl) cvFilenameEl.textContent = filename;
+    if (cvMetaEl) cvMetaEl.textContent = 'Switched to: ' + filename;
+    regenerateWhatsAppPitch(cv_path);
+    hideWhatsAppCopilotSwitchResumeModal();
+    showToast(`Switched to ${filename}`, 'success', 'fa-sparkles');
+}
+
+function applyCustomWhatsAppResumePath() {
+    const input = document.getElementById('whatsapp-copilot-custom-cv-path');
+    if (!input) return;
+    let cvPath = input.value.trim();
+    cvPath = cvPath.replace(/^["']|["']$/g, '').trim();
+    if (!cvPath) {
+        showToast('Please enter a resume file path.', 'warning', 'fa-circle-exclamation');
+        return;
+    }
+    const filename = cvPath.split(/[/\\]/).pop() || 'Resume.pdf';
+    handleWhatsAppResumeSelect(cvPath, filename);
+}
+
+async function browseCustomWhatsAppResumePath() {
+    try {
+        const res = await fetch('/api/browse-resume-file', { method: 'POST' });
+        const data = await res.json();
+        if (data.status === 'success' && data.path) {
+            const input = document.getElementById('whatsapp-copilot-custom-cv-path');
+            if (input) {
+                input.value = data.path;
+            }
+            applyCustomWhatsAppResumePath();
+        } else if (data.status === 'cancelled') {
+            // User cancelled - do nothing
+        } else {
+            showToast(data.error || 'Failed to select file.', 'danger', 'fa-circle-xmark');
+        }
+    } catch (err) {
+        console.error('Error browsing for resume:', err);
+        showToast('Error opening file browser.', 'danger', 'fa-circle-xmark');
+    }
+}
+
+function hideWhatsAppCopilotSwitchResumeModal() {
+    document.getElementById('whatsapp-copilot-switch-resume-modal').classList.add('hidden');
+}
+
+function regenerateWhatsAppPitch(cvPath = null) {
     if (currentWhatsAppJobId) {
         const instructions = document.getElementById('whatsapp-copilot-instructions')?.value.trim() || null;
-        openWhatsAppCopilotModal(currentWhatsAppJobId, true, instructions);
+        openWhatsAppCopilotModal(currentWhatsAppJobId, true, instructions, cvPath || currentWhatsAppCvPath);
     }
 }
 

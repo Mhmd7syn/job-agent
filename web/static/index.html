@@ -1008,9 +1008,9 @@
             </div>
             <div class="modal-body" style="padding: 1.5rem;">
                 <!-- Status Banner after launching WhatsApp client -->
-                <div id="whatsapp-copilot-status-banner" style="display: none; background: rgba(37, 211, 102, 0.15); border: 1px solid rgba(37, 211, 102, 0.4); border-radius: 0.5rem; padding: 0.65rem 1rem; margin-bottom: 1rem; font-size: 0.85rem; color: #a7f3d0; align-items: center; justify-content: space-between;">
-                    <div><i class="fa-brands fa-whatsapp" style="color: #25D366;"></i> <span id="whatsapp-copilot-status-banner-text">WhatsApp launched with CV attached! Review, click <strong>Send</strong> in WhatsApp, then click <strong>Mark as Applied</strong> below.</span></div>
-                    <button type="button" class="btn btn-sm" onclick="markCurrentWhatsAppJobApplied()" style="background: #25D366; color: black; font-weight: 700; border: none; font-size: 0.78rem; padding: 0.25rem 0.6rem; border-radius: 4px; cursor: pointer;">Mark Applied Now</button>
+                <div id="whatsapp-copilot-status-banner" style="display: none; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 0.5rem; padding: 0.65rem 1rem; margin-bottom: 1rem; font-size: 0.85rem; color: #6ee7b7; align-items: center; justify-content: space-between;">
+                    <div><i class="fa-solid fa-circle-check"></i> <span id="whatsapp-copilot-status-banner-text">WhatsApp launched with CV attached! Review, click <strong>Send</strong> in WhatsApp, then click <strong>Mark as Applied</strong> below.</span></div>
+                    <button type="button" class="btn btn-sm" onclick="hideWhatsAppCopilotModal()" style="background: #10b981; color: white; border: none; font-size: 0.78rem; padding: 0.25rem 0.6rem; border-radius: 4px; cursor: pointer;">Done</button>
                 </div>
 
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem; border-bottom: 1px solid var(--card-border); padding-bottom: 0.75rem;">
@@ -1018,7 +1018,7 @@
                         <h3 id="whatsapp-copilot-job-title" style="margin: 0; font-size: 1.15rem; color: var(--text-main); font-weight: 700;"></h3>
                         <div id="whatsapp-copilot-job-company" style="font-size: 0.95rem; color: var(--text-muted); margin-top: 0.2rem;"></div>
                     </div>
-                    <span id="whatsapp-copilot-engine-badge" class="tag tag-channel tag-channel-whatsapp"><i class="fa-solid fa-wand-magic-sparkles"></i> AI Tailored Pitch</span>
+                    <span id="whatsapp-copilot-engine-badge" class="tag tag-channel tag-channel-whatsapp"><i class="fa-solid fa-wand-magic-sparkles"></i> AI Tailored Draft</span>
                 </div>
 
                 <!-- Recruiter Phone & WhatsApp Link Info -->
@@ -1040,42 +1040,31 @@
                 </div>
 
                 <!-- Attached Tailored CV Info Card -->
-                <div style="background: rgba(0,0,0,0.25); border: 1px solid var(--card-border); border-radius: 0.5rem; padding: 0.75rem 1rem; margin-bottom: 1rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
+                <div style="background: rgba(0,0,0,0.25); border: 1px solid var(--card-border); border-radius: 0.5rem; padding: 0.75rem 1rem; margin-bottom: 1rem; display: flex; align-items: center; justify-content: space-between;">
                     <div style="display: flex; align-items: center; gap: 0.75rem;">
-                        <div style="width: 38px; height: 38px; border-radius: 8px; background: rgba(37, 211, 102, 0.15); border: 1px solid rgba(37, 211, 102, 0.3); display: flex; align-items: center; justify-content: center; color: #25D366; font-size: 1.2rem;">
+                        <div style="width: 38px; height: 38px; border-radius: 8px; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); display: flex; align-items: center; justify-content: center; color: #f87171; font-size: 1.2rem;">
                             <i class="fa-solid fa-file-pdf"></i>
                         </div>
                         <div>
                             <div style="display: flex; align-items: center; gap: 0.5rem;">
                                 <span id="whatsapp-copilot-cv-filename" style="font-size: 0.9rem; font-weight: 600; color: var(--text-main);">Resume.pdf</span>
-                                <span style="font-size: 0.72rem; background: rgba(37, 211, 102, 0.2); color: #6ee7b7; border: 1px solid rgba(37, 211, 102, 0.4); padding: 0.1rem 0.45rem; border-radius: 999px;">
-                                    <i class="fa-solid fa-clipboard"></i> Copied to Clipboard
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="openWhatsAppCopilotSwitchResumeModal()" title="Switch to a different resume for this application"><i class="fa-solid fa-rotate-right"></i></button>
+                                <span style="font-size: 0.72rem; background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); padding: 0.1rem 0.45rem; border-radius: 999px;">
+                                    <i class="fa-solid fa-paperclip"></i> Auto-copied for WhatsApp
                                 </span>
                             </div>
                             <div id="whatsapp-copilot-cv-meta" style="font-size: 0.78rem; color: var(--text-muted);">Resolved from configured role resume</div>
                         </div>
-                    </div>
-                    <div style="display: flex; gap: 0.4rem;">
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="copyWhatsAppCVFile()" title="Copy PDF file to Windows clipboard (Ctrl+V into chat)"><i class="fa-solid fa-copy"></i> Copy CV File</button>
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="revealWhatsAppCVFolder()" title="Reveal PDF in Windows Explorer"><i class="fa-solid fa-folder-open"></i> Show in Folder</button>
-                    </div>
-                </div>
-
-                <!-- Guidance Note for WhatsApp Application -->
-                <div id="whatsapp-copilot-note" style="background: rgba(37, 211, 102, 0.08); border-left: 3px solid #25D366; border-radius: 4px; padding: 0.55rem 0.85rem; margin-bottom: 1rem; font-size: 0.82rem; color: var(--text-muted); display: flex; align-items: center; gap: 0.6rem;">
-                    <i class="fa-solid fa-circle-info" style="color: #25D366; font-size: 0.95rem; flex-shrink: 0;"></i>
-                    <div>
-                        <strong style="color: var(--text-main);">Note:</strong> When Edge opens, your tailored CV is automatically copied to your clipboard. Click inside the chat and press <kbd style="background: rgba(255,255,255,0.1); border: 1px solid var(--card-border); border-radius: 3px; padding: 1px 5px; color: #a7f3d0; font-family: inherit; font-size: 0.8rem;">Ctrl+V</kbd> to attach your resume before clicking Send.
                     </div>
                 </div>
 
                 <!-- WhatsApp Pitch Textarea -->
                 <div>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.3rem;">
-                        <label style="font-size: 0.82rem; font-weight: 600; color: var(--text-muted);"><i class="fa-brands fa-whatsapp"></i> Recruiter Message (Editable Preview — Strict English)</label>
-                        <span style="font-size: 0.75rem; color: #a7f3d0;"><i class="fa-solid fa-check"></i> Concise & Grounded in CV</span>
+                        <label style="font-size: 0.82rem; font-weight: 600; color: var(--text-muted);"><i class="fa-brands fa-whatsapp"></i> Message Body (Editable Preview)</label>
+                        <span style="font-size: 0.75rem; color: #93c5fd;"><i class="fa-solid fa-signature"></i> Signature appended from configuration</span>
                     </div>
-                    <textarea id="whatsapp-copilot-pitch" class="input-field" rows="9" style="width: 100%; font-family: inherit; font-size: 0.9rem; line-height: 1.6; resize: vertical;" dir="ltr"></textarea>
+                    <textarea id="whatsapp-copilot-pitch" class="input-field" rows="11" style="width: 100%; font-family: inherit; font-size: 0.9rem; line-height: 1.6; resize: vertical;" dir="ltr"></textarea>
                 </div>
 
                 <!-- Custom Instructions for AI -->
@@ -1088,16 +1077,42 @@
             </div>
             <div class="modal-footer" style="padding: 1rem 1.5rem; border-top: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.2); flex-wrap: wrap; gap: 0.75rem;">
                 <div style="display: flex; gap: 0.5rem;">
-                    <button type="button" class="btn btn-secondary" onclick="regenerateWhatsAppPitch()"><i class="fa-solid fa-arrows-rotate"></i> Regenerate AI Pitch</button>
+                    <button type="button" class="btn btn-secondary" onclick="regenerateWhatsAppPitch()"><i class="fa-solid fa-arrows-rotate"></i> Regenerate AI Draft</button>
                 </div>
                 <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
                     <button type="button" class="btn btn-secondary" onclick="hideWhatsAppCopilotModal()"><i class="fa-solid fa-xmark"></i> Cancel</button>
                     <button type="button" id="whatsapp-copilot-edge-btn" class="btn btn-primary" onclick="openWhatsAppInEdge()" style="background: #25D366; border-color: #25D366; color: #000; font-weight: 700;" title="Open WhatsApp Web in Microsoft Edge with persistent job_agent profile and auto-attached CV">
                         <i class="fa-brands fa-whatsapp"></i> Open in Edge (WhatsApp Web)
                     </button>
-                    <button type="button" id="whatsapp-copilot-applied-btn" class="btn btn-secondary" onclick="markCurrentWhatsAppJobApplied()" style="border-color: rgba(37, 211, 102, 0.4); color: #34d399; font-weight: 600;" title="Click after sending in WhatsApp to mark applied in database">
+                    <button type="button" id="whatsapp-copilot-applied-btn" class="btn btn-secondary" onclick="markCurrentWhatsAppJobApplied()" style="border-color: rgba(16, 185, 129, 0.4); color: #34d399; font-weight: 600; display: none;" title="Mark applied in database">
                         <i class="fa-solid fa-check"></i> Mark as Applied
                     </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- WhatsApp Copilot Switch Resume Modal (sibling, centered, z-index:110) -->
+    <div id="whatsapp-copilot-switch-resume-modal" class="modal hidden" style="z-index: 110;">
+        <div class="modal-content" style="max-width: 440px;">
+            <div class="modal-header">
+                <h2>Switch Resume</h2>
+                <button type="button" class="close-btn" onclick="hideWhatsAppCopilotSwitchResumeModal()"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="modal-body">
+                <div style="margin-bottom: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--card-border);">
+                    <label style="display: block; font-size: 0.75rem; font-weight: 600; color: var(--text-main); margin-bottom: 0.35rem;">Resume File Path</label>
+                    <div style="display: flex; gap: 0.5rem;">
+                        <input type="text" id="whatsapp-copilot-custom-cv-path" class="input-field" placeholder="Paste or type full path (e.g. D:\Resumes\CV.pdf)" style="flex: 1; font-size: 0.85rem;" onkeydown="if(event.key==='Enter'){event.preventDefault();applyCustomWhatsAppResumePath();}">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="browseCustomWhatsAppResumePath()" style="white-space: nowrap;"><i class="fa-solid fa-folder-open"></i> Browse...</button>
+                    </div>
+                    <div style="margin-top: 0.35rem; font-size: 0.7rem; color: var(--text-muted);">Tip: In Windows Explorer, Shift+Right-Click → "Copy as path" and paste here.</div>
+                </div>
+                <div id="whatsapp-copilot-switch-resume-list" style="display: grid; grid-template-rows: auto auto; gap: 0.5rem; min-height: 50px;">
+                    <span style="color: var(--text-muted); font-size: 0.75rem;">Loading resumes...</span>
+                </div>
+                <div style="margin-top: 0.75rem; display: flex; justify-content: flex-end;">
+                    <button type="button" class="btn btn-sm" onclick="hideWhatsAppCopilotSwitchResumeModal()" style="background: none; border: 1px solid var(--card-border); color: var(--text-main); padding: 0.35rem 0.6rem; border-radius: 0.3rem; font-size: 0.75rem; cursor: pointer;">Close</button>
                 </div>
             </div>
         </div>

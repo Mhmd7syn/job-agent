@@ -18,7 +18,9 @@ except ImportError:
 from core.applicant_profile import load_profile, get_resume_for_role
 from core.cv_parser import extract_text_from_file
 from core.database import get_job_by_id
-from core.job_utils import normalize_phone_number
+from core.email_signature import get_signature_text
+from core.job_utils import normalize_phone_number, is_confidential_company
+from core.whatsapp_bot import notify_whatsapp_candidate
 
 logger = logging.getLogger(__name__)
 
@@ -253,11 +255,51 @@ def generate_fallback_pitch(
     }
 
 
+WHATSAPP_SYSTEM_PROMPT = (
+    "You are a job application specialist drafting a direct, natural WhatsApp outreach message from a candidate to a recruiter or hiring manager.\n"
+    "Write a concise message (50–80 words) in clear, professional, human English.\n\n"
+    "TONE & STYLE:\n"
+    "- Sound like a real, competent professional speaking directly to another professional—practical, confident, and grounded.\n"
+    "- Use natural contractions (I'm, I've) where appropriate.\n"
+    "- Use plain, direct verbs (built, worked with, shipped, led) instead of resume buzzwords (spearheaded, leveraged, orchestrated).\n"
+    "- BANNED IDIOMS & CLICHÉS: Do NOT use colloquial idioms or slang. Never use AI cliches like 'I hope this finds you well', 'testament', 'delve', 'plethora', 'synergy', 'thrilled to apply', 'esteemed team', or 'poised to'.\n\n"
+    "SECTIONS & STRUCTURE:\n"
+    "1. Salutation: Professional greeting on its own line (e.g., 'Hello Hiring Team,').\n"
+    "2. Opening: Direct statement of application (e.g., 'I\\'m reaching out to apply for the [Role] position at [Company].' or omit company if confidential/unspecified), followed by a natural transition to the highlights.\n"
+    "3. Key Highlights: 2–3 concise bullet points connecting real CV technical accomplishments and tools to the job needs.\n"
+    "4. Closing: Exactly 1 low-friction sentence mentioning the attached CV (e.g., 'I\\'ve attached my resume for your review and would welcome the opportunity to discuss my fit.').\n\n"
+    "CRITICAL FORMATTING:\n"
+    "- Every section MUST be separated by a blank line (double newline).\n"
+    "- Bullet points must each be on their own line with bullet markers (• or -).\n"
+    "- Do not invent skills or experience not present in the CV.\n"
+    "- Never refer to the company as 'Confidential' or use placeholder names. If the company is omitted or confidential, refer only to the position.\n"
+    "- Do not include a signature block inside the message 'pitch' (signature will be appended deterministically from configuration; output only the message body)."
+)
+
+WHATSAPP_USER_PROMPT_TEMPLATE = """Write a WhatsApp job application message for the following position:
+
+Position: {position}
+Location: {location}
+Candidate Name: {candidate_name}
+
+Job Description:
+\"\"\"
+{description}
+\"\"\"
+
+Candidate Resume Text:
+\"\"\"
+{cv_text}
+\"\"\"
+"""
+
+
 def generate_whatsapp_pitch(
     job_id: Optional[str] = None,
     job_data: Optional[Dict[str, Any]] = None,
     force_regenerate: bool = False,
-    user_instructions: Optional[str] = None
+    user_instructions: Optional[str] = None,
+    cv_path: Optional[str] = None
 ) -> Dict[str, Any]:
     """
     Generates a tailored, high-converting recruiter WhatsApp outreach pitch strictly in English.
@@ -287,18 +329,29 @@ def generate_whatsapp_pitch(
     whatsapp_url = apply_payload.get("whatsapp_url", "")
     normalized_phone = normalize_phone_number(phone)
 
+    # Track if cv_path was explicitly provided (not None)
+    explicit_cv_path = cv_path is not None
+
     # Locate role-specific resume PDF
-    cv_path = get_resume_for_role(job_title)
+    if cv_path is None:
+        # Check saved WhatsApp pitch for cv_path first, then fall back to role CV
+        saved_whatsapp = apply_payload.get("generated_whatsapp")
+        if saved_whatsapp and isinstance(saved_whatsapp, dict) and saved_whatsapp.get("cv_path"):
+            cv_path = saved_whatsapp["cv_path"]
+        else:
+            cv_path = get_resume_for_role(job_title)
 
     # Check if a WhatsApp pitch was already generated and saved to this job
     saved_whatsapp = apply_payload.get("generated_whatsapp")
-    if not force_regenerate and not user_instructions and saved_whatsapp and isinstance(saved_whatsapp, dict) and saved_whatsapp.get("pitch"):
+    if not force_regenerate and not user_instructions and not explicit_cv_path and saved_whatsapp and isinstance(saved_whatsapp, dict) and saved_whatsapp.get("pitch"):
         logger.info(f"Using saved WhatsApp pitch for job {target_job_id}")
         pitch_text = saved_whatsapp.get("pitch", "")
         return {
             "status": "success",
             "engine": saved_whatsapp.get("engine", "saved"),
             "pitch": pitch_text,
+            "raw_ai_body": saved_whatsapp.get("raw_ai_body") or pitch_text,
+            "personal_signature": saved_whatsapp.get("personal_signature") or "",
             "key_highlights_used": saved_whatsapp.get("key_highlights_used", []),
             "phone": saved_whatsapp.get("phone") or normalized_phone,
             "whatsapp_url": saved_whatsapp.get("whatsapp_url") or whatsapp_url or (f"https://wa.me/{normalized_phone}" if normalized_phone else ""),
@@ -319,9 +372,7 @@ def generate_whatsapp_pitch(
     profile = load_profile()
     personal_info = profile.get("personal_info", {})
     candidate_name = personal_info.get("full_name", "").strip()
-    candidate_email = personal_info.get("email", "").strip()
-    candidate_phone = personal_info.get("phone", "").strip()
-    linkedin_url = personal_info.get("linkedin_url", "").strip()
+    signature_text = get_signature_text(profile, target_role=job_title)
 
     cv_text = ""
     if cv_path and os.path.exists(cv_path):
@@ -330,65 +381,34 @@ def generate_whatsapp_pitch(
         except Exception as e:
             logger.warning(f"Could not extract CV text from {cv_path}: {e}")
 
-    # If no Gemini client, do not apply now; postpone to next run
+    # If no Gemini client, discard applying and notify via WhatsApp
     if not client:
         err_msg = "Gemini AI client is not initialized or API key is missing."
-        logger.warning(f"Postponing WhatsApp pitch for '{job_title}' at '{company}': {err_msg}")
+        logger.warning(f"Discarding WhatsApp application for '{job_title}' at '{company}': {err_msg}")
+        notify_whatsapp_candidate(
+            f"⚠️ Discarded WhatsApp Application: AI is unavailable for '{job_title}' at {company}."
+        )
         return {
             "status": "error",
             "reason": "ai_unavailable",
-            "message": f"AI unavailable ({err_msg}). Postponed to next run.",
+            "message": f"AI unavailable ({err_msg}). Application for '{job_title}' discarded.",
             "job_id": job_id,
             "phone": normalized_phone
         }
 
-    system_instruction = (
-        "You are drafting a direct, natural WhatsApp outreach message to a recruiter or hiring manager.\n"
-        "Tone: Friendly, conversational, professional—sounds like a competent person sending a quick mobile message, not an AI template.\n"
-        "Length: 50–80 words maximum.\n\n"
-        "CRITICAL RULES:\n"
-        "1. STRICTLY ENGLISH LANGUAGE:\n"
-        "   - Write in clear, natural English, even if the job description is in another language.\n"
-        "2. NATURAL CONVERSATIONAL TONE:\n"
-        "   - Use contractions naturally (I'm, I've).\n"
-        "   - Use plain, active verbs (built, worked with) rather than corporate buzzwords (spearheaded, leveraged, orchestrated).\n"
-        "   - BANNED IDIOMS & CLICHÉS: Never use colloquial idioms or slang. Never use AI cliches like 'I hope this finds you well', 'testament', 'delve', 'plethora', 'synergy', or 'esteemed'.\n"
-        "3. MESSAGE STRUCTURE & PARAGRAPH FORMATTING (MANDATORY):\n"
-        "   - Format the message into distinct paragraphs separated by double line breaks (\\n\\n):\n"
-        "     Paragraph 1: Polite greeting (e.g., 'Hello {company} Hiring Team,' or 'Dear Hiring Team,')\n"
-        "     Paragraph 2: Direct opener stating you're reaching out regarding the {job_title} role.\n"
-        "     Paragraph 3: 2-3 brief bullet achievements (each on its own line starting with '• ') matching candidate's CV.\n"
-        "     Paragraph 4: Call to action explicitly noting the CV/resume PDF is attached, with a low-friction close ('Happy to chat if my background looks like a fit.').\n"
-        "     Paragraph 5: Sign off with candidate full name, email, phone, and LinkedIn profile.\n"
-        "   - DO NOT collapse paragraphs into an unbroken text block.\n"
-        "4. STRICT TRUTHFULNESS: Only mention real technologies and experiences from the CV. Never hallucinate.\n"
+    is_confidential = is_confidential_company(company)
+    target_position = job_title if is_confidential else f"{job_title} at {company}"
+
+    # Deterministic signature block from configuration
+    signature = signature_text
+
+    user_prompt = WHATSAPP_USER_PROMPT_TEMPLATE.format(
+        position=target_position,
+        location=location or "Not specified",
+        candidate_name=candidate_name or "Not specified",
+        description=description[:4000],
+        cv_text=cv_text[:6000] if cv_text else "Technical background in software development, data science, machine learning, and training.",
     )
-
-    user_prompt = f"""Generate a WhatsApp outreach pitch based on the following details:
-
----
-### TARGET JOB DETAILS:
-- Job Title: {job_title}
-- Company: {company}
-- Location: {location}
-- Job Description:
-\"\"\"
-{description[:4000]}
-\"\"\"
-
----
-### CANDIDATE DETAILS:
-- Full Name: {candidate_name}
-- Email: {candidate_email}
-- Phone: {candidate_phone}
-- LinkedIn: {linkedin_url}
-
----
-### CANDIDATE RESUME TEXT:
-\"\"\"
-{cv_text[:6000] if cv_text else "Technical background in software development, data science, machine learning, and training."}
-\"\"\"
-"""
 
     writing_style = profile.get("writing_style", {})
     tone = writing_style.get("tone", "").strip()
@@ -414,7 +434,7 @@ def generate_whatsapp_pitch(
             client=client,
             contents=user_prompt,
             config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
+                system_instruction=WHATSAPP_SYSTEM_PROMPT,
                 response_mime_type="application/json",
                 response_schema=WhatsAppPitchSchema,
                 temperature=0.2,
@@ -429,22 +449,13 @@ def generate_whatsapp_pitch(
         greeting_sub = parsed.get("greeting", "").strip()
         intro_sub = parsed.get("introduction", "").strip()
         closing_sub = parsed.get("closing_and_attachment", "").strip()
-        sig_sub = parsed.get("signature", "").strip()
 
         if (not raw_pitch or len(raw_pitch.split("\n\n")) < 3) and greeting_sub and intro_sub and closing_sub:
             bullets_text = "\n".join(f"• {h.lstrip('•-* ').strip()}" for h in highlights if h.strip())
-            candidate_sig = sig_sub or f"Best regards,\n{candidate_name}"
-            raw_pitch = f"{greeting_sub}\n\n{intro_sub}\n\n{bullets_text}\n\n{closing_sub}\n\n{candidate_sig}"
+            raw_pitch = f"{greeting_sub}\n\n{intro_sub}\n\n{bullets_text}\n\n{closing_sub}"
 
-        cv_filename = os.path.basename(cv_path) if cv_path else "Resume.pdf"
-        pitch_text = format_whatsapp_pitch(
-            raw_pitch,
-            candidate_name=candidate_name,
-            cv_filename=cv_filename,
-            candidate_phone=candidate_phone,
-            candidate_email=candidate_email,
-            linkedin_url=linkedin_url
-        )
+        raw_body = raw_pitch.strip()
+        full_pitch = f"{raw_body}\n\n{signature}" if signature else raw_body
 
         now_iso = datetime.now().isoformat()
         if target_job_id:
@@ -452,24 +463,29 @@ def generate_whatsapp_pitch(
             save_job_generated_content(
                 job_id=target_job_id,
                 generated_whatsapp={
-                    "pitch": pitch_text,
+                    "pitch": full_pitch,
+                    "raw_ai_body": raw_body,
+                    "personal_signature": signature,
                     "key_highlights_used": highlights,
                     "phone": normalized_phone,
                     "whatsapp_url": whatsapp_url or (f"https://wa.me/{normalized_phone}" if normalized_phone else ""),
                     "engine": f"gemini ({model_used})",
-                    "generated_at": now_iso
+                    "generated_at": now_iso,
+                    "cv_path": cv_path
                 }
             )
 
         return {
             "status": "success",
             "engine": f"gemini ({model_used})",
-            "pitch": pitch_text,
+            "pitch": full_pitch,
+            "raw_ai_body": raw_body,
+            "personal_signature": signature,
             "key_highlights_used": highlights,
             "phone": normalized_phone,
             "whatsapp_url": whatsapp_url or (f"https://wa.me/{normalized_phone}" if normalized_phone else ""),
-            "wa_me_url": build_wa_me_url(normalized_phone, pitch_text),
-            "web_url": build_whatsapp_web_url(normalized_phone, pitch_text),
+            "wa_me_url": build_wa_me_url(normalized_phone, full_pitch),
+            "web_url": build_whatsapp_web_url(normalized_phone, full_pitch),
             "is_saved": False,
             "generated_at": now_iso,
             "attached_cv": {
@@ -481,12 +497,15 @@ def generate_whatsapp_pitch(
             "job_id": target_job_id
         }
     except Exception as e:
-        err_msg = f"Gemini AI generation failed: {e}"
-        logger.warning(f"Postponing WhatsApp application for '{job_title}' at '{company}': {err_msg}")
+        err_msg = f"All Gemini models failed ({e})."
+        logger.warning(f"Discarding WhatsApp application for '{job_title}' at '{company}': {err_msg}")
+        notify_whatsapp_candidate(
+            f"⚠️ Discarded WhatsApp Application: AI generation failed for '{job_title}' at {company} ({e})."
+        )
         return {
             "status": "error",
             "reason": "ai_unavailable",
-            "message": f"AI unavailable ({err_msg}). Postponed to next run.",
+            "message": f"AI generation failed ({err_msg}). Application for '{job_title}' discarded.",
             "job_id": job_id,
             "phone": normalized_phone
         }
