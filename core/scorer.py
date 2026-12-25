@@ -246,7 +246,9 @@ def extract_salary_bounds(row_or_text: Any) -> Optional[Tuple[float, float, str]
         raw_sal = row_or_text.get('salary')
         if raw_sal:
             if isinstance(raw_sal, (int, float)):
-                return (float(raw_sal), float(raw_sal), 'usd')
+                if curr == 'usd':
+                    return (float(raw_sal), float(raw_sal), 'usd')
+                return None
             m = _RE_SALARY_RANGE.search(str(raw_sal))
             if m:
                 c1, v1_str, c2, v2_str, c3 = m.groups()

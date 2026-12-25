@@ -1504,9 +1504,7 @@ async function saveSettings() {
         const title = card.querySelector('.role-title-input').value.trim();
         const maxExpStr = card.querySelector('.role-max-exp-input')?.value;
         const maxExp = maxExpStr !== undefined && maxExpStr !== '' ? parseInt(maxExpStr) : 0;
-        const salEgpVal = card.querySelector('.role-salary-egp-input')?.value;
         const salUsdVal = card.querySelector('.role-salary-usd-input')?.value;
-        const salEgp = (salEgpVal !== undefined && salEgpVal !== '') ? parseInt(salEgpVal) : 0;
         const salUsd = (salUsdVal !== undefined && salUsdVal !== '') ? parseInt(salUsdVal) : 0;
         const enTerms = getTagInputValues('role-en-' + index);
         const resumePath = card.querySelector('.role-resume-input')?.value.trim() || '';
@@ -4660,7 +4658,7 @@ async function openAtsCopilotModal(jobId) {
         const phoneEl = document.getElementById('ats-qc-phone');
         if (phoneEl && qc.phone) phoneEl.textContent = qc.phone;
         const salEl = document.getElementById('ats-qc-salary');
-        if (salEl && qc.expected_salary_usd) salEl.textContent = `$${qc.expected_salary_usd}`;
+        if (salEl && qc.expected_salary_usd) salEl.textContent = qc.expected_salary_usd;
         const noticeEl = document.getElementById('ats-qc-notice');
         if (noticeEl && qc.notice_period) noticeEl.textContent = qc.notice_period;
         const sponsEl = document.getElementById('ats-qc-sponsorship');

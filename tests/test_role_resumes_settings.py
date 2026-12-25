@@ -253,6 +253,9 @@ def test_scorer_salary_bounds_check():
     # Test that EGP postings do not return USD bounds
     sal_egp = extract_salary_bounds({"salary": "40,000 - 50,000 EGP"})
     assert sal_egp is None  # EGP-only postings should return None (USD-only)
+    assert extract_salary_bounds({"salary": 45000, "currency": "egp"}) is None
+    assert extract_salary_bounds({"salary": 45000}) is None
+    assert extract_salary_bounds({"salary": 45000, "currency": "usd"}) == (45000.0, 45000.0, "usd")
 
     # 2. Score boost / penalty test
     config = {
