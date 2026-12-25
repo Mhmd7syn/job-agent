@@ -28,6 +28,14 @@
       "Data Science & Machine Learning": 0,
       "Data Analytics & BI": 0,
       "Teaching & STEM Instructor": 3
+    },
+    "expected_salary_by_role": {
+      "Computer Vision & AI": {
+        "usd": 2000
+      },
+      "Data Analytics & BI": {
+        "usd": 1200
+      }
     }
   },
   "auto_apply_settings": {
