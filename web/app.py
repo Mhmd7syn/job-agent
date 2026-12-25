@@ -481,19 +481,32 @@ def run_scraper():
     root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     script_path = os.path.join(root_dir, "job_agent.py")
     python_exe = sys.executable
-    candidate_job_agent = os.path.join(os.path.dirname(sys.executable), "job-agent.exe")
-    system_job_agent = shutil.which("job-agent")
-    local_appdata = os.environ.get("LOCALAPPDATA", "")
-    alt_job_agent = os.path.join(local_appdata, "Python", "pythoncore-3.14-64", "job-agent.exe") if local_appdata else ""
-    if os.path.exists(candidate_job_agent):
-        cmd = [candidate_job_agent]
-    elif system_job_agent and os.path.exists(system_job_agent):
-        cmd = [system_job_agent]
-    elif alt_job_agent and os.path.exists(alt_job_agent):
-        cmd = [alt_job_agent]
-    else:
-        cmd = [python_exe, script_path]
-    
+    cmd = [python_exe, script_path]
+
+    # Write initial progress file before starting scraper
+    progress_path = os.path.join(root_dir, "output", ".scraper_progress.json")
+    initial_progress = {
+        "is_running": True,
+        "percent": 0,
+        "current_step": 0,
+        "total_steps": 0,
+        "task": "Starting scraper...",
+        "elapsed_seconds": 0,
+        "elapsed_str": "0s",
+        "eta_seconds": 0,
+        "eta_str": "Calculating...",
+        "jobs_found": 0,
+        "timestamp": time.time()
+    }
+    try:
+        os.makedirs(os.path.dirname(progress_path), exist_ok=True)
+        tmp_path = progress_path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(initial_progress, f, indent=2)
+        os.replace(tmp_path, progress_path)
+    except Exception:
+        pass
+
     creationflags = 0
     if os.name == 'nt':
         creationflags = 0x08000000
