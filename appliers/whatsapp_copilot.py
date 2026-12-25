@@ -18,7 +18,6 @@ except ImportError:
 from core.applicant_profile import load_profile, get_resume_for_role
 from core.cv_parser import extract_text_from_file
 from core.database import get_job_by_id
-from core.email_signature import get_signature_text
 from core.job_utils import normalize_phone_number, is_confidential_company
 from core.whatsapp_bot import notify_whatsapp_candidate
 
@@ -294,6 +293,25 @@ Candidate Resume Text:
 """
 
 
+def _build_whatsapp_signature(personal_info: Dict[str, Any]) -> str:
+    """Builds a simple plain-text sign-off for WhatsApp (never uses the HTML email signature)."""
+    name = (personal_info.get("full_name") or "").strip()
+    contact_bits = [
+        (personal_info.get("phone") or "").strip(),
+        (personal_info.get("email") or "").strip(),
+        (personal_info.get("linkedin_url") or "").strip(),
+    ]
+    contact_line = " | ".join(b for b in contact_bits if b)
+    if not name and not contact_line:
+        return ""
+    lines = ["Best regards,"]
+    if name:
+        lines.append(name)
+    if contact_line:
+        lines.append(contact_line)
+    return "\n".join(lines)
+
+
 def generate_whatsapp_pitch(
     job_id: Optional[str] = None,
     job_data: Optional[Dict[str, Any]] = None,
@@ -372,7 +390,7 @@ def generate_whatsapp_pitch(
     profile = load_profile()
     personal_info = profile.get("personal_info", {})
     candidate_name = personal_info.get("full_name", "").strip()
-    signature_text = get_signature_text(profile, target_role=job_title)
+    signature_text = _build_whatsapp_signature(personal_info)
 
     cv_text = ""
     if cv_path and os.path.exists(cv_path):
@@ -399,7 +417,7 @@ def generate_whatsapp_pitch(
     is_confidential = is_confidential_company(company)
     target_position = job_title if is_confidential else f"{job_title} at {company}"
 
-    # Deterministic signature block from configuration
+    # Simple plain-text sign-off (does not use HTML email signature)
     signature = signature_text
 
     user_prompt = WHATSAPP_USER_PROMPT_TEMPLATE.format(

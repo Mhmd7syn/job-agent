@@ -1581,7 +1581,7 @@ async function saveSettings() {
     newConfig.FAVORITE_COMPANIES = getTagInputValues('config-favorite-companies');
     newConfig.EXCLUDED_COMPANIES = getTagInputValues('config-excluded-companies');
     
-    newConfig.SITES = getTagInputValues('config-sites');
+    newConfig.SITES = document.getElementById('config-sites') ? getTagInputValues('config-sites') : (currentConfig.SITES || []);
     const minSkillsVal = parseInt(document.getElementById('config-min-matched-skills')?.value);
     newConfig.MIN_MATCHED_SKILLS = !isNaN(minSkillsVal) ? minSkillsVal : 2;
     newConfig.RESULTS_PER_TERM = parseInt(document.getElementById('config-results-per-term')?.value) || 10;
