@@ -3262,7 +3262,7 @@ function openJobDetailsModal(jobId) {
             channelTitle = 'Online Application Form';
             channelBadgeClass = 'tag-channel-form';
             channelIcon = 'fa-solid fa-file-waveform';
-            const formUrl = payload.form_url || payload.portal_url || job.job_url || '';
+            const formUrl = resolveExternalApplyUrl(job, payload, true);
             primaryActionUrl = formUrl;
             detailRows = `
                 <div class="detail-row">
@@ -3283,7 +3283,7 @@ function openJobDetailsModal(jobId) {
             channelTitle = `${platName} ATS Portal`;
             channelBadgeClass = 'tag-channel-platform';
             channelIcon = 'fa-solid fa-network-wired';
-            const portalUrl = payload.portal_url || payload.job_url || job.job_url || '';
+            const portalUrl = resolveExternalApplyUrl(job, payload);
             primaryActionUrl = portalUrl;
             detailRows = `
                 <div class="detail-row">
@@ -3340,38 +3340,36 @@ function openJobDetailsModal(jobId) {
             }
         } else if (applyType === 'job_board') {
             const boardName = payload.board_name || (job.site ? formatSiteName(job.site) : 'Job Board');
-            channelTitle = `${boardName} Job Listing`;
-            channelBadgeClass = 'tag-channel-board';
-            channelIcon = 'fa-solid fa-briefcase';
-            const boardUrl = payload.job_url || job.job_url || '';
+            const boardUrl = resolveExternalApplyUrl(job, payload);
+            const hasDistinctApplyUrl = Boolean(boardUrl && job.job_url && normalizeCompareUrl(boardUrl) !== normalizeCompareUrl(job.job_url));
+            const isDirectExternal = hasDistinctApplyUrl && !isAggregatorHost(boardUrl);
+            const compName = (job.company && job.company !== 'Unknown') ? job.company : 'Employer';
+
+            channelTitle = isDirectExternal ? 'Apply on Employer Site' : `${boardName} Job Listing`;
+            channelBadgeClass = isDirectExternal ? 'tag-channel-manual' : 'tag-channel-board';
+            channelIcon = isDirectExternal ? 'fa-solid fa-arrow-up-right-from-square' : 'fa-solid fa-briefcase';
             primaryActionUrl = boardUrl;
             detailRows = `
                 <div class="detail-row">
-                    <span class="detail-label"><i class="fa-solid fa-circle-info"></i> Channel:</span>
-                    <span class="detail-value">Direct job listing on ${escapeHtml(boardName)}</span>
+                    <span class="detail-label"><i class="fa-solid ${isDirectExternal ? 'fa-link' : 'fa-circle-info'}"></i> ${isDirectExternal ? 'Employer Link:' : 'Channel:'}</span>
+                    <span class="detail-value" style="max-width: 450px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${isDirectExternal ? `<a href="${escapeHtml(boardUrl)}" target="_blank" style="color: #60a5fa;">${escapeHtml(boardUrl)}</a>` : `Direct job listing on ${escapeHtml(boardName)}`}</span>
                 </div>
-                <div class="detail-row" style="font-size: 0.8rem; color: #a5b4fc;">
-                    <i class="fa-solid fa-arrow-up-right-from-square"></i> Published on ${escapeHtml(boardName)}. Click below to view and apply on the platform.
+                <div class="detail-row" style="font-size: 0.8rem; color: ${isDirectExternal ? '#93c5fd' : '#a5b4fc'};">
+                    <i class="fa-solid fa-arrow-up-right-from-square"></i> ${isDirectExternal ? `Direct application link on ${escapeHtml(compName)}'s site (listed via ${escapeHtml(boardName)}).` : `Published on ${escapeHtml(boardName)}. Click below to view and apply on the platform.`}
                 </div>
             `;
             if (copilotBtn) {
-                copilotBtn.innerHTML = `<i class="fa-solid fa-arrow-up-right-from-square"></i> Open on ${escapeHtml(boardName)}`;
+                const btnLabel = isDirectExternal ? `Apply on ${escapeHtml(compName)} Site` : `Open on ${escapeHtml(boardName)}`;
+                copilotBtn.innerHTML = `<i class="fa-solid fa-arrow-up-right-from-square"></i> ${btnLabel}`;
                 copilotBtn.className = 'btn btn-primary';
                 copilotBtn.style.display = 'inline-flex';
             }
         } else {
             const isEmployer = payload && payload.source === 'employer_site';
-            const portalUrl = payload.portal_url || payload.job_url || job.job_url || '';
+            const portalUrl = resolveExternalApplyUrl(job, payload);
             primaryActionUrl = portalUrl;
 
-            const isAggregator = Boolean(portalUrl && (() => {
-                try {
-                    const host = new URL(portalUrl).hostname.toLowerCase();
-                    return host.includes('glassdoor.') || host.includes('indeed.') || host.includes('linkedin.') || host.includes('wuzzuf.') || host.includes('bayt.') || host.includes('tanqeeb.');
-                } catch (e) {
-                    return false;
-                }
-            })());
+            const isAggregator = isAggregatorHost(portalUrl);
             const isDirectEmployer = Boolean(payload.is_direct_employer_link !== undefined 
                 ? payload.is_direct_employer_link 
                 : (isEmployer && !isAggregator));
@@ -3396,9 +3394,9 @@ function openJobDetailsModal(jobId) {
                 descNote = `This role requires applying directly on ${escapeHtml(compName)}'s site. ${escapeHtml(siteLabel)} handles the outbound application redirection.`;
                 btnText = `Open on ${escapeHtml(siteLabel)} to Apply`;
             } else {
-                const hasDistinctPortal = Boolean(portalUrl && job.job_url && portalUrl.trim().replace(/\/+$/, '') !== job.job_url.trim().replace(/\/+$/, ''));
-                descNote = hasDistinctPortal ? 'External employer application portal.' : 'Direct employer application gateway.';
-                btnText = 'Open Application Link';
+                const hasDistinctPortal = Boolean(portalUrl && job.job_url && normalizeCompareUrl(portalUrl) !== normalizeCompareUrl(job.job_url));
+                descNote = hasDistinctPortal ? 'Direct external application portal.' : `Original listing on ${escapeHtml(siteLabel)}.`;
+                btnText = hasDistinctPortal ? 'Open External Apply Link' : `Open on ${escapeHtml(siteLabel)}`;
             }
 
             detailRows = `
@@ -3510,6 +3508,33 @@ function toggleAppliedFromModal() {
     }
 }
 
+function isAggregatorHost(url) {
+    if (!url) return false;
+    try {
+        const host = new URL(url).hostname.toLowerCase();
+        return host.includes('glassdoor.') || host.includes('indeed.') || host.includes('linkedin.') || host.includes('wuzzuf.') || host.includes('bayt.') || host.includes('tanqeeb.');
+    } catch (e) {
+        return false;
+    }
+}
+
+function normalizeCompareUrl(url) {
+    return (url || '').trim().replace(/\/+$/, '');
+}
+
+function resolveExternalApplyUrl(job, payload, preferForm = false) {
+    const p = payload || {};
+    const candidates = preferForm
+        ? [p.form_url, p.portal_url, job.apply_url, p.job_url, job.job_url]
+        : [p.portal_url, p.form_url, job.apply_url, p.job_url, job.job_url];
+    for (const candidate of candidates) {
+        if (candidate && typeof candidate === 'string' && candidate.trim()) {
+            return candidate.trim();
+        }
+    }
+    return '';
+}
+
 function launchCoPilotApply() {
     if (!currentModalJobId) return;
     const job = allJobs.find(j => String(j.job_id) === String(currentModalJobId));
@@ -3547,15 +3572,20 @@ function launchCoPilotApply() {
             showToast('No post URL found.', 'warning', 'fa-circle-exclamation');
         }
     } else if (applyType === 'job_board') {
-        const boardUrl = payload.job_url || job.job_url;
+        const boardUrl = resolveExternalApplyUrl(job, payload);
         if (boardUrl) {
             window.open(boardUrl, '_blank');
-            showToast(`Opened on ${payload.board_name || 'job board'}!`, 'info', 'fa-briefcase');
+            const isDistinctExternal = Boolean(job.job_url && normalizeCompareUrl(boardUrl) !== normalizeCompareUrl(job.job_url) && !isAggregatorHost(boardUrl));
+            showToast(
+                isDistinctExternal ? 'Opening direct employer application link...' : `Opened on ${payload.board_name || 'job board'}!`,
+                'info',
+                isDistinctExternal ? 'fa-arrow-up-right-from-square' : 'fa-briefcase'
+            );
         } else {
             showToast('No job URL found.', 'warning', 'fa-circle-exclamation');
         }
     } else {
-        const targetUrl = payload.portal_url || payload.job_url || job.job_url;
+        const targetUrl = resolveExternalApplyUrl(job, payload);
         if (targetUrl) {
             window.open(targetUrl, '_blank');
             showToast('Opening external application portal...', 'info', 'fa-arrow-up-right-from-square');

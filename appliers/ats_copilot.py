@@ -292,6 +292,19 @@ def get_ats_session(job_id: str) -> Optional[AtsSession]:
         return ACTIVE_ATS_SESSIONS.get(job_id)
 
 
+def resolve_portal_url(job: Dict[str, Any], payload: Optional[Dict[str, Any]] = None) -> str:
+    """Resolve the best external application URL, prioritizing apply links over job posting URL."""
+    payload = payload or {}
+    return (
+        payload.get("portal_url")
+        or payload.get("form_url")
+        or job.get("apply_url")
+        or payload.get("job_url")
+        or job.get("job_url")
+        or ""
+    )
+
+
 def prepare_ats_application(job_id: str) -> Dict[str, Any]:
     """
     Prepares complete candidate context, ATS detection, quick-copy fields,
@@ -314,7 +327,7 @@ def prepare_ats_application(job_id: str) -> Dict[str, Any]:
         except Exception:
             payload = {}
 
-    portal_url = payload.get("portal_url") or payload.get("form_url") or payload.get("job_url") or job_url
+    portal_url = resolve_portal_url(job, payload)
     platform_meta = detect_platform(portal_url, desc)
 
     profile = load_profile()
@@ -416,7 +429,7 @@ def launch_ats_session(job_id: str, headed: bool = True) -> Dict[str, Any]:
         except Exception:
             payload = {}
 
-    portal_url = payload.get("portal_url") or payload.get("form_url") or payload.get("job_url") or job_url
+    portal_url = resolve_portal_url(job, payload)
     platform_meta = detect_platform(portal_url, desc)
     cv_path = get_resume_for_role(job_title)
 
