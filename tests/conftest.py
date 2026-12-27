@@ -206,51 +206,51 @@ def isolate_background_and_network_io(monkeypatch):
 
     # 2. Prevent outbound Google Gemini network calls in tests that don't explicitly mock Gemini
     from unittest.mock import MagicMock
-    try:
-        import core.gemini_client as gc
-        _default_mock_resp = MagicMock()
-        _default_mock_resp.text = json.dumps({
-            "keywords": ["python", "pytorch", "fastapi", "docker"],
-            "body": "Dear Hiring Team,\n\nI am applying for this role.\n\nBest regards"
-        })
-        monkeypatch.setattr(gc, "generate_content_resilient", lambda *args, **kwargs: (_default_mock_resp, "mock-gemini"))
-    except Exception:
-        pass
+    from core.gemini_client import generate_content_resilient as real_gcr
 
-    try:
-        import core.role_keywords as rk
-        monkeypatch.setattr(rk, "get_gemini_client", lambda *args, **kwargs: None)
-        monkeypatch.setattr(rk, "generate_content_resilient", lambda *args, **kwargs: (_default_mock_resp, "mock-gemini"))
-    except Exception:
-        pass
+    _default_mock_resp = MagicMock()
+    _default_mock_resp.text = json.dumps({
+        "keywords": ["python", "pytorch", "fastapi", "docker"],
+        "body": "Dear Hiring Team,\n\nI am applying for this role.\n\nBest regards"
+    })
+    def mock_gcr(*args, **kwargs):
+        return (_default_mock_resp, "mock-gemini")
 
-    try:
-        import web.app as web_app
-        monkeypatch.setattr(web_app, "analyze_job_and_tune_config", lambda *args, **kwargs: None)
-    except Exception:
-        pass
+    # List of modules to patch generate_content_resilient in
+    modules_to_patch = [
+        "core.config_tuner",
+        "core.llm_parser",
+        "core.role_keywords",
+        "appliers.ats_copilot",
+        "appliers.email_generator",
+        "appliers.screening_resolver",
+        "appliers.whatsapp_copilot"
+    ]
 
+    for mod_name in modules_to_patch:
+        try:
+            mod = __import__(mod_name, fromlist=["generate_content_resilient"])
+            monkeypatch.setattr(mod, "generate_content_resilient", mock_gcr)
+        except (ImportError, AttributeError):
+            pass
+
+    # Patch client attributes
     try:
         import core.config_tuner as ct
-        monkeypatch.setattr(ct, "analyze_job_and_tune_config", lambda *args, **kwargs: None)
         monkeypatch.setattr(ct, "client", None)
-    except Exception:
-        pass
+    except: pass
 
     try:
         import appliers.ats_copilot as ats
-        monkeypatch.setattr(ats, "gemini_client", None)
-    except Exception:
-        pass
+        monkeypatch.setattr(ats, "client", None)
+    except: pass
 
     try:
         import appliers.whatsapp_copilot as wa_copilot
-        monkeypatch.setattr(wa_copilot, "gemini_client", None)
-    except Exception:
-        pass
+        monkeypatch.setattr(wa_copilot, "client", None)
+    except: pass
 
     try:
         import appliers.email_generator as eg
         monkeypatch.setattr(eg, "client", MagicMock())
-    except Exception:
-        pass
+    except: pass
