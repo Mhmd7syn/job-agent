@@ -202,7 +202,7 @@ def strip_signoff_from_body(body: str) -> str:
     """
     if not body:
         return ""
-    pattern = r"(?i)\n\s*(?:best\s+regards|kind\s+regards|warm\s+regards|with\s+regards|regards|sincerely|warmly|cheers|best|thanks|thank\s+you|respectfully)[\s,:].*$"
+    pattern = r"(?i)(?<=\n\n)(?:\s*(?:best\s+regards|kind\s+regards|warm\s+regards|with\s+regards|regards|sincerely|warmly|cheers|best|thanks|thank\s+you|respectfully)\s*[,\s].*?$)"
     return re.sub(pattern, "", body, flags=re.DOTALL).rstrip()
 
 
