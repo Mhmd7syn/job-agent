@@ -64,10 +64,10 @@ class TestApplicantParser(unittest.TestCase):
 
 
 class TestLinkedInQueryFilters(unittest.TestCase):
-    """Test suite verifying LinkedIn search query parameters with low-competition filter."""
+    """Test suite verifying LinkedIn search queries preserve normal results without f_EA."""
 
     @patch("curl_cffi.requests.get")
-    def test_guest_api_appends_f_ea_when_enabled(self, mock_get):
+    def test_guest_api_omits_f_ea_filter(self, mock_get):
         from scrapers.playwright_scraper import scrape_linkedin_guest_api
 
         mock_resp = MagicMock()
@@ -75,39 +75,10 @@ class TestLinkedInQueryFilters(unittest.TestCase):
         mock_resp.text = "<html><body></body></html>"
         mock_get.return_value = mock_resp
 
-        scrape_linkedin_guest_api("python developer", "egypt", results_wanted=1, low_competition=True)
-        self.assertTrue(mock_get.called)
-        called_url = mock_get.call_args[0][0]
-        self.assertIn("f_EA=true", called_url)
-
-    @patch("curl_cffi.requests.get")
-    def test_guest_api_omits_f_ea_when_disabled(self, mock_get):
-        from scrapers.playwright_scraper import scrape_linkedin_guest_api
-
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.text = "<html><body></body></html>"
-        mock_get.return_value = mock_resp
-
-        scrape_linkedin_guest_api("python developer", "egypt", results_wanted=1, low_competition=False)
+        scrape_linkedin_guest_api("python developer", "egypt", results_wanted=1)
         self.assertTrue(mock_get.called)
         called_url = mock_get.call_args[0][0]
         self.assertNotIn("f_EA=true", called_url)
-
-    @patch("core.scorer.load_latest_config")
-    @patch("curl_cffi.requests.get")
-    def test_guest_api_uses_config_default(self, mock_get, mock_config):
-        from scrapers.playwright_scraper import scrape_linkedin_guest_api
-
-        mock_config.return_value = {"LOW_COMPETITION_FILTER": True}
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.text = "<html><body></body></html>"
-        mock_get.return_value = mock_resp
-
-        scrape_linkedin_guest_api("python developer", "egypt", results_wanted=1, low_competition=None)
-        called_url = mock_get.call_args[0][0]
-        self.assertIn("f_EA=true", called_url)
 
 
 class TestJobUtilsNormalization(unittest.TestCase):

@@ -337,7 +337,7 @@ def _do_scrape_linkedin_posts(page, keyword):
         return ""
 
 
-def scrape_linkedin_guest_api(term, location, results_wanted=15, hours_old=None, low_competition=None):
+def scrape_linkedin_guest_api(term, location, results_wanted=15, hours_old=None):
     """High-speed zero-browser LinkedIn scraper using the public Guest API."""
     import datetime
     jobs = []
@@ -347,14 +347,6 @@ def scrape_linkedin_guest_api(term, location, results_wanted=15, hours_old=None,
         encoded_term = urllib.parse.quote(term)
         encoded_loc = urllib.parse.quote(location)
         base_url = f"https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords={encoded_term}&location={encoded_loc}&sortBy=DD"
-        if low_competition is None:
-            from core.scorer import load_latest_config
-            cfg = load_latest_config()
-            low_competition = bool(cfg.get("LOW_COMPETITION_FILTER", False))
-
-        if low_competition:
-            base_url += "&f_EA=true"
-
         if hours_old:
             if hours_old <= 24:
                 base_url += "&f_TPR=r86400"
@@ -483,7 +475,7 @@ def scrape_linkedin_guest_api(term, location, results_wanted=15, hours_old=None,
     return pd.DataFrame(jobs)
 
 
-def _do_scrape_linkedin_jobs(page, term, location, results_wanted=5, hours_old=None, low_competition=None):
+def _do_scrape_linkedin_jobs(page, term, location, results_wanted=5, hours_old=None):
     """Job-scraping logic using an existing page object."""
     import datetime
     jobs = []
@@ -491,14 +483,6 @@ def _do_scrape_linkedin_jobs(page, term, location, results_wanted=5, hours_old=N
     encoded_term = urllib.parse.quote(term)
     encoded_loc = urllib.parse.quote(location)
     base_search_url = f"https://www.linkedin.com/jobs/search/?keywords={encoded_term}&location={encoded_loc}&sortBy=DD"
-    if low_competition is None:
-        from core.scorer import load_latest_config
-        cfg = load_latest_config()
-        low_competition = bool(cfg.get("LOW_COMPETITION_FILTER", False))
-
-    if low_competition:
-        base_search_url += "&f_EA=true"
-
     if hours_old:
         if hours_old <= 24:
             tpr_val = 86400
@@ -707,18 +691,18 @@ def scrape_linkedin_posts_playwright(keyword, page=None):
             context.close()
 
 
-def scrape_linkedin_jobs_playwright(term, location, results_wanted=5, hours_old=None, page=None, low_competition=None):
+def scrape_linkedin_jobs_playwright(term, location, results_wanted=5, hours_old=None, page=None):
     """Scrape LinkedIn Jobs.
     
     Tries the high-speed Guest API first (< 2s, zero browser overhead).
     Falls back to Playwright if needed.
     """
-    guest_df = scrape_linkedin_guest_api(term, location, results_wanted, hours_old, low_competition=low_competition)
+    guest_df = scrape_linkedin_guest_api(term, location, results_wanted, hours_old)
     if guest_df is not None and not guest_df.empty:
         return guest_df
 
     if page is not None:
-        return _do_scrape_linkedin_jobs(page, term, location, results_wanted, hours_old, low_competition=low_competition)
+        return _do_scrape_linkedin_jobs(page, term, location, results_wanted, hours_old)
 
     # Standalone fallback
     with sync_playwright() as p:
@@ -726,7 +710,7 @@ def scrape_linkedin_jobs_playwright(term, location, results_wanted=5, hours_old=
         pg = context.pages[0] if context.pages else context.new_page()
         Stealth().apply_stealth_sync(pg)
         try:
-            return _do_scrape_linkedin_jobs(pg, term, location, results_wanted, hours_old, low_competition=low_competition)
+            return _do_scrape_linkedin_jobs(pg, term, location, results_wanted, hours_old)
         finally:
             context.close()
 
