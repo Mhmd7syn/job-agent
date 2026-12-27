@@ -1,13 +1,18 @@
 import os
 import sqlite3
+import unittest
+from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
+from unittest.mock import patch
 from web.app import app
 from appliers.ats_copilot import (
     detect_platform,
     generate_ats_cover_letter,
     prepare_ats_application,
+    launch_ats_session,
+    resolve_portal_url,
     get_job_by_id,
     mark_ats_applied
 )
@@ -169,3 +174,69 @@ def test_decoupled_ats_workflow():
         )
         conn.commit()
         conn.close()
+
+
+class TestApplyLinkRouting(unittest.TestCase):
+    def test_resolve_portal_url_precedence(self):
+        """resolve_portal_url prioritizes portal_url, form_url, and job.apply_url over job_url."""
+        job = {
+            "job_url": "https://bayt.com/en/egypt/jobs/role-123/",
+            "apply_url": "https://careers.employer.com/jobs/123",
+        }
+        self.assertEqual(resolve_portal_url(job, {}), "https://careers.employer.com/jobs/123")
+        self.assertEqual(resolve_portal_url(job, {"job_url": "https://bayt.com/fallback"}), "https://careers.employer.com/jobs/123")
+        self.assertEqual(resolve_portal_url(job, {"form_url": "https://forms.example.com/apply"}), "https://forms.example.com/apply")
+        self.assertEqual(
+            resolve_portal_url(
+                job,
+                {
+                    "portal_url": "https://boards.greenhouse.io/employer/jobs/123",
+                    "form_url": "https://forms.example.com/apply",
+                },
+            ),
+            "https://boards.greenhouse.io/employer/jobs/123",
+        )
+        self.assertEqual(
+            resolve_portal_url({"job_url": "https://bayt.com/en/egypt/jobs/role-123/"}, {}),
+            "https://bayt.com/en/egypt/jobs/role-123/",
+        )
+
+    def test_prepare_and_launch_ats_use_job_apply_url(self):
+        """prepare_ats_application and launch_ats_session route to job.apply_url over job.job_url."""
+        fake_job = {
+            "job_id": "test_apply_url_job",
+            "title": "ML Engineer",
+            "company": "Acme AI",
+            "location": "Cairo, Egypt",
+            "job_url": "https://www.bayt.com/en/egypt/jobs/ml-engineer-999/",
+            "apply_url": "https://jobs.lever.co/acme-ai/999",
+            "description": "Build ML systems.",
+            "apply_payload": {"generated_cover_letter": "Tailored cover letter body."},
+        }
+        with patch("appliers.ats_copilot.get_job_by_id", return_value=fake_job), \
+             patch("appliers.ats_copilot.get_resume_for_role", return_value=None), \
+             patch("appliers.ats_copilot.threading.Thread") as mock_thread:
+            mock_thread.return_value.start.return_value = None
+
+            prep = prepare_ats_application("test_apply_url_job")
+            self.assertEqual(prep["status"], "success")
+            self.assertEqual(prep["portal_url"], "https://jobs.lever.co/acme-ai/999")
+            self.assertEqual(prep["platform_meta"]["platform_key"], "lever")
+
+            launch = launch_ats_session("test_apply_url_job", headed=False)
+            self.assertEqual(launch["status"], "success")
+            self.assertEqual(launch["session"]["portal_url"], "https://jobs.lever.co/acme-ai/999")
+            self.assertEqual(launch["session"]["platform_name"], "Lever")
+            mock_thread.assert_called_once()
+
+    def test_frontend_apply_link_resolver_uses_apply_url(self):
+        """web/static/app.js resolves job.apply_url before job.job_url for external apply actions."""
+        app_js_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "static", "app.js")
+        with open(app_js_path, "r", encoding="utf-8") as f:
+            source = f.read()
+
+        self.assertIn("function resolveExternalApplyUrl(", source)
+        self.assertIn("job.apply_url", source)
+        self.assertIn("resolveExternalApplyUrl(job, payload, true)", source)
+        self.assertIn("resolveExternalApplyUrl(job, payload)", source)
+        self.assertIn("Open External Apply Link", source)
