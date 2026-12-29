@@ -3691,7 +3691,12 @@ async function openEmailCopilotModal(jobId, forceRegenerate = false, userInstruc
             currentEmailPersonalSig = data.personal_signature || '';
 
             const cvInfo = data.attached_cv || {};
-            currentEmailCvPath = cvInfo.path || null;
+            // Preserve cvPath from selector when switching resumes (don't overwrite with API response)
+            if (cvPath) {
+                currentEmailCvPath = cvPath;
+            } else {
+                currentEmailCvPath = cvInfo.path || null;
+            }
 
             const cvFilenameEl = document.getElementById('email-copilot-cv-filename');
             const cvMetaEl = document.getElementById('email-copilot-cv-meta');
@@ -5127,7 +5132,10 @@ async function regenerateAtsCoverLetter() {
         const res = await fetch('/api/ats/generate-cover-letter', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ job_id: currentAtsJobId })
+            body: JSON.stringify({
+                job_id: currentAtsJobId,
+                cv_path: currentAtsCvPath
+            })
         });
         if (res.ok) {
             const data = await res.json();
@@ -5163,22 +5171,21 @@ async function openSwitchResumeModal() {
         document.getElementById('switch-resume-modal').classList.remove('hidden');
         return;
     }
-    let options = '';
-    resumes.forEach(r => {
-        options += `<div style="padding: 0.5rem 0.75rem; border: 1px solid var(--card-border); border-radius: 0.3rem; cursor: pointer; transition: background 0.2s;" onmouseover="this.style.background='rgba(99,102,241,0.1)'" onmouseout="this.style.background=''">${r.filename} <span style="font-size: 0.65rem; color: var(--text-muted);">(${r.role})</span></div>`;
-    });
+    // Store data-path attribute on each resume for click handler
+    const options = resumes.map(r => {
+        const isCurrent = currentAtsCvPath && (r.path === currentAtsCvPath || r.path.includes(currentAtsCvPath.replace(/\\/g, '/')));
+        const baseBg = isCurrent ? 'rgba(16, 185, 129, 0.15)' : '';
+        return `<div data-path="${r.path}" data-filename="${r.filename}" style="padding: 0.5rem 0.75rem; border: 1px solid var(--card-border); border-radius: 0.3rem; cursor: pointer; transition: background 0.2s;" onmouseover="this.style.background='rgba(99,102,241,0.1)'" onmouseout="this.style.background='${baseBg}'">${r.filename} <span style="font-size: 0.65rem; color: var(--text-muted);">(${r.role})</span></div>`;
+    }).join('');
     resumeList.innerHTML = options;
     // Add click handler to each resume option
     resumeList.querySelectorAll('div').forEach(el => {
         el.onclick = (e) => {
             e.stopPropagation();
-            const filename = el.textContent.trim().split('(')[0].trim();
             const cvPath = el.dataset.path;
+            const filename = el.dataset.filename;
             handleResumeSelect(cvPath, filename);
         };
-        // Store path in data attr
-        const matched = resumes.find(r => r.filename === el.textContent.split('(')[0].trim());
-        if (matched) el.dataset.path = matched.path;
     });
     document.getElementById('switch-resume-modal').classList.remove('hidden');
 }
