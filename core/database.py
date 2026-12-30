@@ -773,7 +773,15 @@ def cleanup_old_jobs(days=90):
     cursor = conn.cursor()
     cutoff = (datetime.now() - timedelta(days=days)).isoformat()
     cutoff_date = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
-    cursor.execute("DELETE FROM jobs WHERE timestamp < ? OR (date_posted != '' AND date_posted < ?)", (cutoff, cutoff_date))
+    # Only delete unapplied, unreviewed pending rows
+    # date_posted comparison only for valid ISO YYYY-MM-DD format (GLOB pattern)
+    cursor.execute("""
+        DELETE FROM jobs
+        WHERE (timestamp < ? OR (date_posted GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' AND date_posted < ?))
+        AND status = 'pending'
+        AND is_applied = 0
+        AND apply_status = 'unapplied'
+    """, (cutoff, cutoff_date))
     deleted_count = cursor.rowcount
     conn.commit()
     conn.close()

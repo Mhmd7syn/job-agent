@@ -97,6 +97,126 @@ class TestProblem5DedupRetention(unittest.TestCase):
         self.assertFalse(is_job_seen("https://example.com/old"))
         self.assertTrue(is_job_seen("https://example.com/recent"))
 
+    def test_cleanup_old_jobs_preserves_protected_statuses(self):
+        """Test that applied, liked, not_related rows are never deleted regardless of age."""
+        old_date = (datetime.now() - timedelta(days=100)).strftime("%Y-%m-%d")
+        old_timestamp = (datetime.now() - timedelta(days=100)).isoformat()
+        recent_timestamp = (datetime.now() - timedelta(days=10)).isoformat()
+
+        conn = sqlite3.connect(self.test_db)
+        cursor = conn.cursor()
+
+        # Applied job (old)
+        cursor.execute("""
+            INSERT INTO jobs (job_id, title, company, job_url, date_posted, timestamp, status, is_applied, apply_status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, ("applied_old", "Applied Job", "Corp A", "https://example.com/applied", old_date, old_timestamp, "liked", 1, "applied"))
+
+        # Liked job (old)
+        cursor.execute("""
+            INSERT INTO jobs (job_id, title, company, job_url, date_posted, timestamp, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, ("liked_old", "Liked Job", "Corp B", "https://example.com/liked", old_date, old_timestamp, "liked"))
+
+        # Not related job (old)
+        cursor.execute("""
+            INSERT INTO jobs (job_id, title, company, job_url, date_posted, timestamp, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, ("not_rel_old", "Not Related", "Corp C", "https://example.com/notrel", old_date, old_timestamp, "not_related"))
+
+        # Pending old job (should be deleted)
+        cursor.execute("""
+            INSERT INTO jobs (job_id, title, company, job_url, date_posted, timestamp, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, ("pending_old", "Pending Old", "Corp D", "https://example.com/pending_old", old_date, old_timestamp, "pending"))
+
+        # Pending recent job (should be preserved)
+        cursor.execute("""
+            INSERT INTO jobs (job_id, title, company, job_url, date_posted, timestamp, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, ("pending_recent", "Pending Recent", "Corp E", "https://example.com/pending_recent", recent_timestamp[:10], recent_timestamp, "pending"))
+
+        conn.commit()
+        conn.close()
+
+        # Verify all exist before cleanup
+        for url in ["https://example.com/applied", "https://example.com/liked", "https://example.com/notrel",
+                    "https://example.com/pending_old", "https://example.com/pending_recent"]:
+            self.assertTrue(is_job_seen(url))
+
+        # Run retention cleanup for 90 days
+        deleted = cleanup_old_jobs(days=90)
+
+        # Only the pending_old should be deleted
+        self.assertEqual(deleted, 1)
+
+        # Protected jobs must be preserved
+        self.assertTrue(is_job_seen("https://example.com/applied"))
+        self.assertTrue(is_job_seen("https://example.com/liked"))
+        self.assertTrue(is_job_seen("https://example.com/notrel"))
+        # Pending old should be deleted
+        self.assertFalse(is_job_seen("https://example.com/pending_old"))
+        # Pending recent should be preserved
+        self.assertTrue(is_job_seen("https://example.com/pending_recent"))
+
+    def test_cleanup_old_jobs_ignores_non_iso_date_posted(self):
+        """Test that non-ISO date_posted strings don't trigger deletion via date_posted comparison."""
+        old_timestamp = (datetime.now() - timedelta(days=100)).isoformat()
+        recent_timestamp = (datetime.now() - timedelta(days=10)).isoformat()
+
+        conn = sqlite3.connect(self.test_db)
+        cursor = conn.cursor()
+
+        # Fresh job with non-ISO date_posted (e.g., "1 day ago")
+        # timestamp is recent, date_posted is non-ISO - should NOT be deleted
+        cursor.execute("""
+            INSERT INTO jobs (job_id, title, company, job_url, date_posted, timestamp, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, ("non_iso_fresh", "Fresh Non-ISO", "Corp A", "https://example.com/fresh_non_iso", "1 day ago", recent_timestamp, "pending"))
+
+        # Old job with non-ISO date_posted - should be deleted based on timestamp
+        cursor.execute("""
+            INSERT INTO jobs (job_id, title, company, job_url, date_posted, timestamp, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, ("non_iso_old", "Old Non-ISO", "Corp B", "https://example.com/old_non_iso", "30 days ago", old_timestamp, "pending"))
+
+        # Fresh job with ISO date_posted - should be preserved
+        recent_date = datetime.now().strftime("%Y-%m-%d")
+        cursor.execute("""
+            INSERT INTO jobs (job_id, title, company, job_url, date_posted, timestamp, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, ("iso_fresh", "Fresh ISO", "Corp C", "https://example.com/fresh_iso", recent_date, recent_timestamp, "pending"))
+
+        # Old job with ISO date_posted - should be deleted
+        old_date = (datetime.now() - timedelta(days=100)).strftime("%Y-%m-%d")
+        cursor.execute("""
+            INSERT INTO jobs (job_id, title, company, job_url, date_posted, timestamp, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, ("iso_old", "Old ISO", "Corp D", "https://example.com/old_iso", old_date, old_timestamp, "pending"))
+
+        conn.commit()
+        conn.close()
+
+        # Verify all exist before cleanup
+        for url in ["https://example.com/fresh_non_iso", "https://example.com/old_non_iso",
+                    "https://example.com/fresh_iso", "https://example.com/old_iso"]:
+            self.assertTrue(is_job_seen(url))
+
+        # Run retention cleanup for 90 days
+        deleted = cleanup_old_jobs(days=90)
+
+        # Only the two old jobs should be deleted (non_iso_old and iso_old)
+        self.assertEqual(deleted, 2)
+
+        # Fresh non-ISO should be preserved (timestamp is recent, non-ISO date_posted ignored)
+        self.assertTrue(is_job_seen("https://example.com/fresh_non_iso"))
+        # Old non-ISO should be deleted (timestamp is old)
+        self.assertFalse(is_job_seen("https://example.com/old_non_iso"))
+        # Fresh ISO should be preserved
+        self.assertTrue(is_job_seen("https://example.com/fresh_iso"))
+        # Old ISO should be deleted
+        self.assertFalse(is_job_seen("https://example.com/old_iso"))
+
     def test_process_scraped_batch_preserves_all_data_and_enables_rescoring(self):
         df_data = [
             {
