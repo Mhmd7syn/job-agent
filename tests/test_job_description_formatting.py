@@ -84,6 +84,5 @@ class TestJobDescriptionFormatting(unittest.TestCase):
             '• Bullet with existing dot\n• Bullet with dash'
         )
 
-
 if __name__ == '__main__':
     unittest.main()

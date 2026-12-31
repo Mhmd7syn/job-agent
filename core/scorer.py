@@ -581,7 +581,11 @@ def calculate_score(row, config=None, apply_date_penalty=True):
             pass
 
     # Location Gate: Reject in-person jobs located outside target country (e.g. on-site Germany/UK)
-    if not is_scholarship and not matches_target_loc and not is_remote:
+    # Treat missing/unspecified locations as unknown (don't hard-reject, but don't grant +5 bonus either)
+    stripped_loc = loc_val.strip().lower()
+    is_unknown_loc = stripped_loc in {'', 'not specified', 'unknown', 'n/a', 'none'}
+
+    if not is_scholarship and not matches_target_loc and not is_remote and not is_unknown_loc:
         return 0
 
     # Domain Exclude Keywords in Description (e.g. Sales, Cold Calling)

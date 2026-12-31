@@ -41,9 +41,13 @@ def extract_urls_from_text(text: str) -> List[str]:
 def _flush_txt_message(current_msg: Dict[str, Any], current_text_lines: List[str], messages: List[Dict[str, Any]]) -> None:
     """Flush a collected message to the messages list."""
     full_text = '\n'.join(current_text_lines)
-    urls = extract_urls_from_text(full_text)
+    urls = list(dict.fromkeys(extract_urls_from_text(full_text)))
     current_msg['text'] = full_text
     current_msg['urls'] = urls
+
+    # Skip messages that are solely WhatsApp channel links
+    if not urls and 'whatsapp.com/channel/' in full_text.lower() and len(full_text.strip().splitlines()) == 1:
+        return
 
     # Check if all URLs are just root/homepage URLs (path is empty or '/' and no query string)
     def is_root_url(u: str) -> bool:
@@ -133,15 +137,16 @@ def parse_whatsapp_chat_txt_format(content: str) -> List[Dict[str, Any]]:
         # Check for tags on separate lines (before checking for text continuation)
         if current_msg:
             stripped = line.strip()
-            if stripped == '#liked':
+            tag = stripped.lower()
+            if tag == '#liked':
                 current_msg['is_liked'] = True
                 current_msg['status'] = 'liked'
-            elif stripped == '#applied':
+            elif tag == '#applied':
                 current_msg['is_applied'] = True
                 current_msg['status'] = 'applied'
-            elif stripped == '#scholarship':
+            elif tag == '#scholarship':
                 current_msg['is_scholarship'] = True
-            elif stripped == '#fellowship':
+            elif tag == '#fellowship':
                 current_msg['is_scholarship'] = True
             # Only add to text lines if not a tag and not Job Agent message
             elif 'Job Agent:' not in line:
@@ -257,7 +262,7 @@ def add_job_from_message(msg: Dict[str, Any], dedup_tracker: Set[str]) -> Dict[s
     try:
         # Scrape job details
         if url:
-            job_dict = scrape_job_from_url(url=url, scraper_type='auto', is_scholarship=is_scholarship)
+            job_dict = scrape_job_from_url(url=url, raw_text=text, scraper_type='auto', is_scholarship=is_scholarship)
         else:
             # Text-only message
             job_dict = scrape_job_from_url(url='', raw_text=text, scraper_type='generic', is_scholarship=is_scholarship)
