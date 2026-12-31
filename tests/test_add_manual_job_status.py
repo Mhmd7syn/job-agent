@@ -84,7 +84,7 @@ def test_add_manual_job_default_pending(temp_db):
         "description": "SQL and Python"
     }
 
-    with patch("web.app.scrape_job_from_url", return_value=fake_job):
+    with patch("scrapers.link_scraper.scrape_job_from_url", return_value=fake_job):
         res = client.post("/api/jobs/add-by-url", json={
             "url": "https://example.com/job-pending",
             "status": "pending"
@@ -109,7 +109,7 @@ def test_add_manual_job_status_liked(temp_db):
         "description": "PyTorch and NLP"
     }
 
-    with patch("web.app.scrape_job_from_url", return_value=fake_job):
+    with patch("scrapers.link_scraper.scrape_job_from_url", return_value=fake_job):
         res = client.post("/api/jobs/add-by-url", json={
             "url": "https://example.com/job-liked",
             "status": "liked"
@@ -134,7 +134,7 @@ def test_add_manual_job_status_applied_with_date_and_method(temp_db):
         "description": "React and TypeScript"
     }
 
-    with patch("web.app.scrape_job_from_url", return_value=fake_job):
+    with patch("scrapers.link_scraper.scrape_job_from_url", return_value=fake_job):
         res = client.post("/api/jobs/add-by-url", json={
             "url": "https://example.com/job-applied",
             "status": "applied",
@@ -163,7 +163,7 @@ def test_add_manual_job_status_applied_external_portal_default_date(temp_db):
         "description": "Kubernetes and Docker"
     }
 
-    with patch("web.app.scrape_job_from_url", return_value=fake_job):
+    with patch("scrapers.link_scraper.scrape_job_from_url", return_value=fake_job):
         res = client.post("/api/jobs/add-by-url", json={
             "url": "https://example.com/job-portal",
             "status": "applied",

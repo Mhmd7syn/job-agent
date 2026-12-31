@@ -28,6 +28,7 @@ from core.whatsapp_bot import (
     sync_queued_whatsapp_jobs, get_candidate_phone, enqueue_incoming_message,
     process_incoming_payload, normalize_phone_number
 )
+from core.config_tuner import _get_alert_path, apply_config_updates
 
 from starlette.middleware.gzip import GZipMiddleware
 
@@ -563,6 +564,7 @@ def scraper_status():
 
 @app.get("/api/pending-updates")
 def get_pending_updates():
+    from core.config_tuner import _get_alert_path
     alert_path = _get_alert_path()
     if not os.path.exists(alert_path):
         return {"proposals": []}
@@ -604,10 +606,12 @@ class ProposalActionRequest(BaseModel):
 
 @app.post("/api/pending-updates/action")
 def resolve_pending_update(data: ProposalActionRequest, background_tasks: BackgroundTasks):
+    from core.config_tuner import _get_alert_path, apply_config_updates
+    from core.scorer import rescore_all_jobs
     alert_path = _get_alert_path()
     if not os.path.exists(alert_path):
         return {"status": "success"}
-    
+
     try:
         with open(alert_path, 'r', encoding='utf-8') as f:
             content = json.load(f)
@@ -632,8 +636,7 @@ def resolve_pending_update(data: ProposalActionRequest, background_tasks: Backgr
 
         if target_proposal and data.action == "accept":
             apply_config_updates([target_proposal])
-            from core.scorer import rescore_all_jobs
-        background_tasks.add_task(rescore_all_jobs)
+            background_tasks.add_task(rescore_all_jobs)
 
         with open(alert_path, 'w', encoding='utf-8') as f:
             json.dump(remaining_proposals, f, indent=2, ensure_ascii=False)
@@ -648,10 +651,12 @@ class BatchProposalActionRequest(BaseModel):
 
 @app.post("/api/pending-updates/batch-action")
 def batch_resolve_pending_updates(data: BatchProposalActionRequest, background_tasks: BackgroundTasks):
+    from core.config_tuner import _get_alert_path, apply_config_updates
+    from core.scorer import rescore_all_jobs
     alert_path = _get_alert_path()
     if not os.path.exists(alert_path):
         return {"status": "success"}
-    
+
     try:
         with open(alert_path, 'r', encoding='utf-8') as f:
             content = json.load(f)
@@ -660,8 +665,7 @@ def batch_resolve_pending_updates(data: BatchProposalActionRequest, background_t
 
         if data.action == "accept_all" and proposals:
             apply_config_updates(proposals)
-            from core.scorer import rescore_all_jobs
-        background_tasks.add_task(rescore_all_jobs)
+            background_tasks.add_task(rescore_all_jobs)
 
         # Clear all pending proposals
         with open(alert_path, 'w', encoding='utf-8') as f:

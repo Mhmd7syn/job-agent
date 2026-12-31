@@ -81,7 +81,7 @@ TEST_UI_PORT = 8016
 
 def run_ui_server():
     import uvicorn
-    with patch("web.app.rescore_all_jobs", return_value=None):
+    with patch("core.scorer.rescore_all_jobs", return_value=None):
         uvicorn.run(app, host="127.0.0.1", port=TEST_UI_PORT, log_level="error")
 
 

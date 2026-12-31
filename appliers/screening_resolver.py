@@ -20,14 +20,11 @@ logger = logging.getLogger(__name__)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 from core.gemini_client import get_gemini_client, generate_content_resilient
 
-try:
-    from google import genai
-    from google.genai import types
-except ImportError:
-    genai = None
-    types = None
+def _get_gemini_client():
+    """Lazy-load the Gemini client on first use."""
+    return get_gemini_client()
 
-gemini_client = get_gemini_client()
+gemini_client = _get_gemini_client()
 
 
 class ScreeningResolver:
@@ -286,13 +283,14 @@ Instructions:
 Answer:"""
 
         try:
+            from google.genai import types as genai_types
             resp, _ = generate_content_resilient(
                 client=gemini_client,
                 contents=prompt,
-                config=types.GenerateContentConfig(
+                config=genai_types.GenerateContentConfig(
                     temperature=0.2,
                     max_output_tokens=80,
-                ) if types else None,
+                ),
                 preferred_model="gemini-flash-lite-latest",
             )
             ans = resp.text.strip().strip('"\'')

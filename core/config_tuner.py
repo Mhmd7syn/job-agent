@@ -2,7 +2,7 @@ import json
 import logging
 import os
 import uuid
-from core.llm_parser import client
+from core.llm_parser import _get_client
 from core.gemini_client import generate_content_resilient
 from pydantic import BaseModel, Field
 from core.career_levels import normalize_category_name, CAREER_LEVEL_CATEGORIES, expand_levels
@@ -276,7 +276,7 @@ def analyze_job_and_tune_config(job_dict, action):
     """
     Analyzes job interaction ('liked', 'applied', or 'not_related') and generates validated proposals via generate_proposals.
     """
-    if not client:
+    if not _get_client():
         logging.warning("No Gemini API key, cannot auto-tune config.")
         return
 
@@ -312,7 +312,7 @@ def analyze_job_and_tune_config(job_dict, action):
         from google.genai import types
 
         response, _ = generate_content_resilient(
-            client=client,
+            client=_get_client(),
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
@@ -469,7 +469,7 @@ def analyze_run_and_tune_config(logs_text, eval_text):
     """
     Analyzes run logs & AI evaluation and generates validated proposals via generate_proposals.
     """
-    if not client:
+    if not _get_client():
         logging.warning("No Gemini API key, cannot auto-tune config from run logs.")
         return
 
@@ -501,7 +501,7 @@ def analyze_run_and_tune_config(logs_text, eval_text):
         from google.genai import types
 
         response, _ = generate_content_resilient(
-            client=client,
+            client=_get_client(),
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",

@@ -27,7 +27,7 @@ def wait_for_server(port: int, timeout: float = 3.0) -> bool:
 
 def run_server():
     import uvicorn
-    with patch("web.app.rescore_all_jobs", return_value=None):
+    with patch("core.scorer.rescore_all_jobs", return_value=None):
         uvicorn.run(app, host="127.0.0.1", port=TEST_PORT, log_level="error")
 
 @pytest.mark.ui

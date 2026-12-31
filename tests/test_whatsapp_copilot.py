@@ -3,7 +3,11 @@ import sys
 import json
 import sqlite3
 import pytest
+from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
+
+# Set API key BEFORE importing web.app (which imports whatsapp_copilot)
+os.environ.setdefault("GEMINI_API_KEY", "test-key")
 
 # Ensure root dir is on sys.path
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -94,7 +98,18 @@ def test_cv_resolution_for_whatsapp_roles():
 
 def test_api_generate_pitch_endpoint(client):
     """Test /api/whatsapp/generate-pitch returns structured pitch with real CV path."""
-    response = client.post("/api/whatsapp/generate-pitch", json={"job_id": "cs8 instructor|eraasoft"})
+    mock_response = MagicMock()
+    mock_response.text = json.dumps({
+        "greeting": "Hello Eraasoft Team,",
+        "introduction": "I am reaching out regarding the CS8 Instructor role.",
+        "key_highlights_used": ["3 years Python experience", "Teaching curriculum design"],
+        "closing_and_attachment": "I have attached my CV PDF.",
+        "signature": "Best regards,\nTest Candidate",
+        "pitch": "Hello Eraasoft Team,\n\nI am reaching out regarding the CS8 Instructor role.\n\n• 3 years Python experience\n\nI have attached my CV PDF.\n\nBest regards,\nTest Candidate"
+    })
+
+    with patch("appliers.whatsapp_copilot.generate_content_resilient", return_value=(mock_response, "gemini-flash-lite")):
+        response = client.post("/api/whatsapp/generate-pitch", json={"job_id": "cs8 instructor|eraasoft"})
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "success"
@@ -140,7 +155,18 @@ def test_decoupled_apply_workflow(client):
     conn.close()
 
     # Call generate-pitch: should leave job unapplied!
-    gen_resp = client.post("/api/whatsapp/generate-pitch", json={"job_id": test_job_id})
+    mock_response = MagicMock()
+    mock_response.text = json.dumps({
+        "greeting": "Hello Eraasoft Team,",
+        "introduction": "I am reaching out regarding the CS8 Instructor role.",
+        "key_highlights_used": ["3 years Python experience", "Teaching curriculum design"],
+        "closing_and_attachment": "I have attached my CV PDF.",
+        "signature": "Best regards,\nTest Candidate",
+        "pitch": "Hello Eraasoft Team,\n\nI am reaching out regarding the CS8 Instructor role.\n\n• 3 years Python experience\n\nI have attached my CV PDF.\n\nBest regards,\nTest Candidate"
+    })
+
+    with patch("appliers.whatsapp_copilot.generate_content_resilient", return_value=(mock_response, "gemini-flash-lite")):
+        gen_resp = client.post("/api/whatsapp/generate-pitch", json={"job_id": test_job_id})
     assert gen_resp.status_code == 200
 
     conn = sqlite3.connect(DB_PATH)

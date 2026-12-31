@@ -5,7 +5,6 @@ import logging
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 import datetime
-from bs4 import BeautifulSoup
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # Project root
 env_path = os.path.join(BASE_DIR, '.env')
@@ -13,14 +12,9 @@ load_dotenv(dotenv_path=env_path)
 
 from core.gemini_client import get_gemini_client, generate_content_resilient
 
-try:
-    from google import genai
-    from google.genai import types
-except ImportError:
-    genai = None
-    types = None
-
-client = get_gemini_client()
+def _get_client():
+    """Lazy-load the Gemini client on first use."""
+    return get_gemini_client()
 
 class PostExtractionSchema(BaseModel):
     is_job: bool
@@ -87,17 +81,18 @@ def extract_feed_posts_with_ai(feed_text):
     {feed_text}
     """
     
-    if not client:
+    if not _get_client():
         return {"error": "No Gemini API Key"}
-        
+
     try:
+        from google.genai import types as genai_types
         response, _ = generate_content_resilient(
-            client=client,
+            client=_get_client(),
             contents=prompt,
-            config=types.GenerateContentConfig(
+            config=genai_types.GenerateContentConfig(
                 response_mime_type="application/json",
                 response_schema=MultiplePostsExtractionSchema,
-            ) if types else None,
+            ),
             preferred_model="gemini-flash-lite-latest",
         )
         return json.loads(response.text)
@@ -115,17 +110,18 @@ def extract_job_page_with_ai(page_text):
     {page_text}
     """
     
-    if not client:
+    if not _get_client():
         return {"error": "No Gemini API Key"}
-        
+
     try:
+        from google.genai import types as genai_types
         response, _ = generate_content_resilient(
-            client=client,
+            client=_get_client(),
             contents=prompt,
-            config=types.GenerateContentConfig(
+            config=genai_types.GenerateContentConfig(
                 response_mime_type="application/json",
                 response_schema=JobPageExtractionSchema,
-            ) if types else None,
+            ),
             preferred_model="gemini-flash-lite-latest",
         )
         return json.loads(response.text)

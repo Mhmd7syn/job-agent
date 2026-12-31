@@ -32,14 +32,19 @@ logger = logging.getLogger(__name__)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 from core.gemini_client import get_gemini_client, generate_content_resilient
 
-try:
-    from google import genai
-    from google.genai import types
-except ImportError:
-    genai = None
-    types = None
-
 gemini_client = get_gemini_client()
+
+# Lazy-load google.genai types to avoid eager import
+_genai_types = None
+def _get_genai_types():
+    global _genai_types
+    if _genai_types is None:
+        try:
+            from google.genai import types as _types
+            _genai_types = _types
+        except ImportError:
+            _genai_types = None
+    return _genai_types
 
 
 # Platform signatures and metadata
@@ -209,13 +214,14 @@ Tone & Rules:
 8. Return ONLY the body text (do not include salutation or signature; they are attached automatically).
 """
         try:
+            genai_types = _get_genai_types()
             response, _ = generate_content_resilient(
                 client=gemini_client,
                 contents=prompt,
-                config=types.GenerateContentConfig(
+                config=genai_types.GenerateContentConfig(
                     temperature=0.3,
                     max_output_tokens=350,
-                ) if types else None,
+                ) if genai_types else None,
                 preferred_model="gemini-flash-lite-latest",
             )
             body = response.text.strip()

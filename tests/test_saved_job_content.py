@@ -29,6 +29,16 @@ from appliers.master_orchestrator import resolve_whatsapp_hitl_answer
 @pytest.fixture(autouse=True)
 def setup_test_db():
     """Ensure database is initialized and create a clean test job."""
+    # Set API key for tests that need Gemini client
+    os.environ.setdefault("GEMINI_API_KEY", "test-key")
+    # Reload modules to pick up the API key
+    import importlib
+    import appliers.whatsapp_copilot
+    import appliers.email_generator
+    import appliers.screening_resolver
+    importlib.reload(appliers.whatsapp_copilot)
+    importlib.reload(appliers.email_generator)
+    importlib.reload(appliers.screening_resolver)
     init_db()
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()

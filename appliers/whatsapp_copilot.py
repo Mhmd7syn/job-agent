@@ -25,14 +25,11 @@ logger = logging.getLogger(__name__)
 # Gemini client initialization
 from core.gemini_client import get_gemini_client, generate_content_resilient
 
-try:
-    from google import genai
-    from google.genai import types
-except ImportError:
-    genai = None
-    types = None
+def _get_client():
+    """Lazy-load the Gemini client on first use."""
+    return get_gemini_client()
 
-client = get_gemini_client()
+client = _get_client()
 
 
 class WhatsAppPitchSchema(BaseModel):
@@ -410,15 +407,16 @@ def generate_whatsapp_pitch(
         )
 
     try:
+        from google.genai import types as genai_types
         response, model_used = generate_content_resilient(
             client=client,
             contents=user_prompt,
-            config=types.GenerateContentConfig(
+            config=genai_types.GenerateContentConfig(
                 system_instruction=system_instruction,
                 response_mime_type="application/json",
                 response_schema=WhatsAppPitchSchema,
                 temperature=0.2,
-            ) if types else None,
+            ),
             preferred_model="gemini-flash-lite-latest",
         )
         parsed = json.loads(response.text)
