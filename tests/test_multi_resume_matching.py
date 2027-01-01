@@ -156,6 +156,78 @@ class TestMultiResumeMatching(unittest.TestCase):
             tagged = tag_best_matching_resume(job, config=config, profile=profile)
             self.assertEqual(tagged["best_matching_resume_path"], abs_cv)
 
+    def test_get_resumes_by_role_loads_profile_without_explicit_profile_arg(self):
+        """
+        Verifies get_resumes_by_role loads smart_screening.resumes_by_role
+        via load_profile() when profile=None but config is provided (config != None).
+        """
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cv_path = os.path.join(tmpdir, "cv_instructor.txt")
+            with open(cv_path, "w", encoding="utf-8") as f:
+                f.write("SKILLS\nPython, Teaching, Mentoring, Scratch, Robotics\n")
+
+            mock_profile = {
+                "smart_screening": {
+                    "resumes_by_role": {
+                        "Programming Instructor": cv_path,
+                    }
+                }
+            }
+            config = {"ROLES": []}
+            with patch("core.applicant_profile.load_profile", return_value=mock_profile):
+                resumes = get_resumes_by_role(config=config, profile=None)
+            self.assertEqual(resumes["Programming Instructor"], os.path.abspath(cv_path))
+
+    def test_get_resume_keyword_vocabularies_loads_profile_without_explicit_profile_arg(self):
+        """
+        Verifies get_resume_keyword_vocabularies loads smart_screening.resumes_by_role
+        via load_profile() when profile=None but config is provided (config != None).
+        """
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cv_path = os.path.join(tmpdir, "cv_instructor.txt")
+            with open(cv_path, "w", encoding="utf-8") as f:
+                f.write("SKILLS\nPython, Teaching, Mentoring, Scratch, Robotics\n")
+
+            mock_profile = {
+                "smart_screening": {
+                    "resumes_by_role": {
+                        "Programming Instructor": cv_path,
+                    }
+                }
+            }
+            config = {"ROLES": []}
+            with patch("core.applicant_profile.load_profile", return_value=mock_profile):
+                with patch("core.role_keywords.extract_keywords_with_gemini", return_value=[]):
+                    vocabs = get_resume_keyword_vocabularies(config=config, profile=None)
+            abs_cv = os.path.abspath(cv_path)
+            self.assertIn(abs_cv, vocabs)
+            self.assertIn("python", vocabs[abs_cv]["keywords"])
+            self.assertIn(ontology.get_canonical_skill("robotics"), vocabs[abs_cv]["keywords"])
+
+    def test_rank_resumes_for_job_loads_profile_without_explicit_profile_arg(self):
+        """
+        Verifies rank_resumes_for_job (via tag_best_matching_resume) loads
+        smart_screening.resumes_by_role via load_profile() when profile=None but config is provided.
+        """
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cv_path = os.path.join(tmpdir, "cv_instructor.txt")
+            with open(cv_path, "w", encoding="utf-8") as f:
+                f.write("SKILLS\nPython, Teaching, Mentoring, Scratch, Robotics\n")
+
+            mock_profile = {
+                "smart_screening": {
+                    "resumes_by_role": {
+                        "Programming Instructor": cv_path,
+                    }
+                }
+            }
+            config = {"ROLES": []}
+            job = {"title": "Robotics Instructor", "description": "Teach Python and Robotics."}
+            with patch("core.applicant_profile.load_profile", return_value=mock_profile):
+                with patch("core.role_keywords.extract_keywords_with_gemini", return_value=[]):
+                    tagged = tag_best_matching_resume(job, config=config, profile=None)
+            self.assertEqual(tagged["best_matching_resume_path"], os.path.abspath(cv_path))
+
 
 if __name__ == "__main__":
     unittest.main()

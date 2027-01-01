@@ -406,7 +406,7 @@ def get_resumes_by_role(
     """
     resolved: Dict[str, str] = {}
 
-    if profile is None and config is None:
+    if profile is None:
         try:
             from core.applicant_profile import load_profile
             profile = load_profile()
