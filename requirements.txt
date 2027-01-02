@@ -14,6 +14,7 @@ uvicorn
 cryptography
 pypdf
 python-docx
+fpdf2
 python-multipart
 seleniumbase
 python-jobspy

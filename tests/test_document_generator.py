@@ -3,8 +3,8 @@ import os
 import tempfile
 import unittest
 
-import fitz
 from docx import Document
+from pypdf import PdfReader
 
 from core.document_generator import (
     generate_cover_letter_docx,
@@ -42,9 +42,9 @@ class TestDocumentGenerator(unittest.TestCase):
         )
         self.assertTrue(pdf_bytes.startswith(b"%PDF-"))
 
-        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-        self.assertGreaterEqual(len(doc), 1)
-        text = "\n".join(page.get_text() for page in doc)
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        self.assertGreaterEqual(len(reader.pages), 1)
+        text = "\n".join(page.extract_text() for page in reader.pages)
         self.assertIn("Mohamed Hussein", text)
         self.assertIn("mohamed@example.com", text)
         self.assertIn("Acme AI", text)
